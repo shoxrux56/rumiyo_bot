@@ -5606,6 +5606,7 @@ def rm_due(uid, na, t):
 
 
 # ---- Rumiyoning ovozli eslatmalari (odamga o'xshab ovozli xabar yuboradi) ----
+VOICE_ON = os.getenv("VOICE_MSGS") == "1"     # ovozli xabarlar: hozircha o'chiq. Yoqish uchun Environment ga VOICE_MSGS=1
 VOICE_PERSONA = os.getenv("VOICE_PERSONA", "friendly")     # friendly (Do'stona/mehribon), angry (Jahldor), sweet, fiery
 VOICE_STAGES = {1: "missed", 3: "comeback", 5: "last"}      # RM_HOURS dagi bosqich raqami -> qaysi ovozli gap (24, 96, 384 soatdan keyin)
 VOICE_LINES = {
@@ -5662,6 +5663,8 @@ VOICE_IDLE = {"done": 0, "open": 0, "missed": 30, "comeback": 100, "last": 400} 
 async def send_voice_msg(uid, kind, kb=None, idle=None, extra=None):
     """Ovozli xabar yuboradi. Rumiyoning o'zi shu odamga vaziyatga qarab yangi gap o'ylab topadi; model javob bermasa tayyor gaplardan biri.
     Muvaffaqiyatli bo'lsa True; ovoz yaratilmasa False (chaqiruvchi matn yuboradi)."""
+    if not VOICE_ON:   # ovozli xabarlar hozircha o'chiq: bot oddiy matn yuboradi
+        return False
     lines = voice_lines(kind)
     if not lines:
         return False
@@ -5696,7 +5699,7 @@ async def cmd_voice(m: Message):
     if kind not in VOICE_LINES:
         return await m.answer("Turi: missed (1 kun), comeback (4 kun), last (16 kun), weekly (haftalik hisobot). Masalan: /ovoz missed")
     if not await send_voice_msg(m.from_user.id, kind, extra={"kind": "weekly", "week_done": 4} if kind == "weekly" else None):
-        await m.answer("⚠️ Ovoz yaratilmadi. Tekshiring: RUMIYO_URL va TALK_SECRET to'g'ri, Rumiyo sayti ishlayaptimi.")
+        await m.answer("⚠️ Ovoz yaratilmadi (ovozli xabarlar o'chiq bo'lishi mumkin: VOICE_MSGS=1 kerak). Tekshiring: RUMIYO_URL va TALK_SECRET to'g'ri, Rumiyo sayti ishlayaptimi.")
 
 
 @dp.message(Command("ovoz_qosh"))
