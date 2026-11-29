@@ -665,13 +665,6 @@ async def ref_text(uid):
             f"Batafsil: /pul\n\n{link}")
 
 
-def earn_sum(uid, paid=None):
-    q, a = "SELECT COALESCE(SUM(amount),0) FROM earnings WHERE user_id=?", [uid]
-    if paid is not None:
-        q += " AND paid=?"; a.append(paid)
-    return db.execute(q, a).fetchone()[0]
-
-
 def _cut():
     return int(time.time()) - HOLD_DAYS * 86400
 
@@ -734,14 +727,6 @@ async def pul_out(c: CallbackQuery):
     await_card[uid] = time.time()
     await c.message.answer("💳 Karta raqamingizni yozing (16 ta raqam).\nMasalan: 8600 1234 5678 9012\n\nBekor qilish: /pul")
     await c.answer()
-
-
-async def cmd_yechish(m: Message):
-    uid = m.from_user.id
-    if earn_ready(uid)[0] < MIN_PAYOUT:
-        return await m.answer(f"Hozircha yechsa bo'ladigan pul yo'q. Ko'rish: /pul")
-    await_card[uid] = time.time()
-    await m.answer("💳 Karta raqamingizni yozing (16 ta raqam).\nMasalan: 8600 1234 5678 9012\n\nBekor qilish: /pul")
 
 
 def _card_waiting(m):
@@ -807,17 +792,6 @@ async def payout_done(c: CallbackQuery):
     except Exception:
         pass
     await c.answer("Bajarildi")
-
-
-async def cmd_code(m: Message):
-    uid = m.from_user.id
-    parts = (m.text or "").split()
-    if len(parts) < 2:
-        return await m.answer("Promokod bo'lsa yozing: /kod KODINGIZ")
-    if not apply_promo(uid, parts[1]):
-        return await m.answer("Bunday promokod topilmadi.")
-    amount, note = price_for(uid)
-    await m.answer(f"✅ Promokod qabul qilindi!\n💰 Sizning narxingiz: {money(amount)}" + (f"\n{note}" if note else "") + "\n\nVIP olish: /vip")
 
 
 @dp.message(Command("promo"))
@@ -3070,22 +3044,6 @@ async def cmd_links(m: Message):
         await send_links(m.from_user.id)
 
 
-async def backuper():
-    """Har kuni soat 03:00 dan keyin bazaning zaxirasini adminlarga yuboradi."""
-    while True:
-        try:
-            now_l = datetime.now(TZ)
-            today = now_l.strftime("%Y-%m-%d")
-            last = db.execute("SELECT v FROM meta WHERE k='last_backup'").fetchone()
-            if now_l.hour >= 3 and (not last or last[0] != today):
-                db.execute("INSERT OR REPLACE INTO meta(k, v) VALUES('last_backup', ?)", (today,))
-                db.commit()
-                await send_backup(ADMIN_IDS)
-        except Exception as e:
-            print("zaxira xatosi:", e)
-        await asyncio.sleep(600)
-
-
 # ---------------- majburiy obuna: admin paneldan boshqariladi ----------------
 def sub_view():
     chs = sub_channels()
@@ -3751,11 +3709,6 @@ def groq_keys():
         pass
     k = os.getenv("GROQ_API_KEY", "").strip()
     return [k] if k else []
-
-
-def groq_key():
-    ks = groq_keys()
-    return ks[0] if ks else None
 
 
 def save_groq_keys(ks):
