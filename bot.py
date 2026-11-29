@@ -241,7 +241,7 @@ def placement_site(uid):
 
 def pl_link(uid):
     import base64, hashlib, hmac
-    vip = bool(is_paid(uid) or is_admin(uid))
+    vip = True   # hamma uchun bir xil (VIP farqi faqat kutmaslik)
     fl = {}
     if vip:      # VIP: test tugagach Rumiyo sayti o'quvchini bot orqali aylantirmay, shu daraja birinchi darsiga to'g'ridan-to'g'ri yuboradi
         for lv in LEVELS:
@@ -1008,7 +1008,8 @@ def grant_vip(uid, days=0):
 
 
 def paywalled(uid):
-    return PAID_MODE and not is_paid(uid) and done_count(uid) >= FREE_LESSONS
+    """Bepul o'quvchi ham hamma darsni o'tadi; VIP dan yagona farqi: keyingi darsni ertaga kutadi (wait_until). PAYWALL=1 eski cheklovni qaytaradi."""
+    return os.getenv("PAYWALL") == "1" and PAID_MODE and not is_paid(uid) and done_count(uid) >= FREE_LESSONS
 
 
 def locked(uid):
@@ -1042,13 +1043,12 @@ def pay_info(uid=None, plan="3"):
             f"{price_line(uid, plan)}\n\n"
             + (f"🎁 Yoki bepul: {REF_NEED} ta do'stingizni taklif qiling.\n\n" if REF_NEED > 0 else "")
             + f"💳 Karta: {CARD}\n"
-            "To'lagach, chek rasmini shu yerga yuboring. Admin tekshirgach, VIP darhol ochiladi.\n\n"
-            "🎟 Promokod bo'lsa: /kod KODINGIZ")
+            "To'lagach, chek rasmini shu yerga yuboring. Admin tekshirgach, VIP darhol ochiladi.")
 
 
 def pay_text(uid=None):
-    return (f"🔒 {free_done()} tugadi, zo'r ketyapsiz!\n"
-            f"VIP — rus + ingliz tili:\n{plans_text(uid)}" + (f"\n🎁 Yoki {REF_NEED} ta do'st taklif qiling (bepul)." if REF_NEED > 0 else "") + " 👇")
+    return ("💎 VIP: ertani kutmaysiz — xohlagancha dars o'tasiz va har darsdan keyin Rumiyo bilan gaplashasiz.\n"
+            f"Narxlar:\n{plans_text(uid)}" + (f"\n🎁 Yoki {REF_NEED} ta do'st taklif qiling (bepul)." if REF_NEED > 0 else "") + " 👇")
 
 
 def pro_kb():
@@ -1242,7 +1242,7 @@ async def got_lesson_test(m, uid, res, via_site=False):
     finish_lesson(uid, lid)
     await m.answer(f"✅ Zo'r! Natija: {s}/{n}. {_lv} · {_no}-dars tugadi." + speak_tip(uid, was) + review_tip(), reply_markup=main_menu())
     asyncio.create_task(voice_done(uid))
-    if RUMIYO_URL and TALK_SECRET and (is_paid(uid) or is_admin(uid)) and not via_site:
+    if RUMIYO_URL and TALK_SECRET and not via_site:
         await m.answer(f"🗣 Bugun o'rganganingizni o'zingiz tanlagan ustoz bilan {'inglizcha' if ulang(uid) == 'en' else 'ruscha'} gaplashib mustahkamlang (10 daqiqa). Ustozni tanlaysiz: do'stona, jahldor, ehtirosli yoki shirin so'z 🙂",
                        reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🗣 AI bilan suhbat", web_app=WebAppInfo(url=rm_link(uid, lesson, s, n)))]]))
     try:
@@ -1398,7 +1398,7 @@ async def weekly_loop():
                             await send_voice_msg(uid, "weekly", idle=0, extra={"kind": "weekly", "week_done": wk})   # ovozli hisobot: Rumiyo o'zi gapiradi
                     except Exception as e:
                         print("haftalik ovoz:", type(e).__name__)
-                    if (is_paid(uid) or is_admin(uid)) and RUMIYO_URL.startswith("https://") and TALK_SECRET:
+                    if RUMIYO_URL.startswith("https://") and TALK_SECRET:
                         await send_safe(lambda uid=uid: bot.send_message(
                             uid, "🏅 Hafta sinovi! Bu safar Rumiyo sizni og'zaki tekshiradi: o'tgan hafta o'rgangan gaplaringizdan taxminan 10 daqiqalik "
                                  "ovozli o'yin. Jazo yo'q, qaysi gaplar qiyin bo'lganini birga ko'ramiz.",
@@ -3395,8 +3395,7 @@ async def start_pro(uid, answer):
         return await answer("Avval /start bosib, darajangizni aniqlang.")
     kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
         text=f"{PLANS[k][0]} — {money(price_for(uid, k)[0])}", callback_data=f"plan:{k}")] for k in ("1", "3", "12")])
-    await answer("💎 VIP tarifini tanlang (rus + ingliz tili):\n\n" + plans_text(uid) +
-                 "\n\n🎟 Promokod bo'lsa: /kod KODINGIZ", reply_markup=kb)
+    await answer("💎 VIP: ertani kutmaysiz — xohlagancha dars o'tasiz.\nTarifni tanlang:\n\n" + plans_text(uid), reply_markup=kb)
 
 
 @dp.callback_query(F.data.startswith("plan:"))
@@ -3772,7 +3771,7 @@ async def menu_talk(m: Message):
         return await m.answer(why)
     if RUMIYO_URL and TALK_SECRET and os.getenv("SUHBAT_ON") != "1":
         # Hozircha «Suhbat» tugmasi Rumiyo (AI ustoz) ni ochadi. Odam bilan suhbatni qaytarish: Environment ga SUHBAT_ON=1 qo'shing.
-        if not (is_paid(uid) or is_admin(uid)):
+        if False:
             return await m.answer("🗣 AI ustoz bilan ovozli suhbat — VIP uchun.\n\nVIP bilan: kuniga 10 daqiqa jonli suhbat, istalgancha dars va ikkala til (rus + ingliz).\n"
                                   "Oddiy darslar esa bepul davom etadi 🙂", reply_markup=pro_kb())
         cur = current(uid)[1] or (0, "", None)
@@ -3867,7 +3866,7 @@ async def keys_pusher():
 
 
 def hum_vip(uid):
-    return is_admin(uid) or is_paid(uid) or not PAID_MODE
+    return True   # suhbat hamma uchun
 
 
 def talk_link(uid):
