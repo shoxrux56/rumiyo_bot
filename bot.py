@@ -1075,7 +1075,23 @@ def wait_text(ts):
     d = datetime.fromtimestamp(ts, TZ)
     left = max(1, -(-(ts - now()) // 60))
     return (f"⏳ Bugungi dars tugadi. Keyingi dars ertaga soat {d:%H:%M} da ochiladi "
-            f"({left // 60} soat {left % 60} daqiqadan keyin). Dam oling. Esdan chiqqan mavzularni «📚 Darslarim» orqali qayta ko'rib chiqing 🙂")
+            f"({left // 60} soat {left % 60} daqiqadan keyin).\n\n"
+            "🗣 Xohlasangiz, hozir Rumiyo bilan gaplashing: u bilan har kuni xohlagancha suhbatlashish mumkin. Pastdagi tugmani bosing.\n"
+            "Esdan chiqqan mavzularni «📚 Darslarim» orqali qayta ko'rib chiqing 🙂")
+
+
+def wait_kb(uid):
+    """Dars tugagach: «Rumiyo bilan gaplashish» (hamma uchun) + kerak bo'lsa VIP tugmasi."""
+    rows = []
+    try:
+        if (TALK_URL or RUMIYO_URL) and TALK_SECRET:
+            rows.append([InlineKeyboardButton(text="🗣 Rumiyo bilan gaplashish", web_app=WebAppInfo(url=talk_link(uid)))])
+    except Exception as e:
+        print("suhbat tugmasi:", e)
+    v = vip_kb(uid)
+    if v:
+        rows += v.inline_keyboard
+    return InlineKeyboardMarkup(inline_keyboard=rows) if rows else None
 
 
 def lessons_of(level, lang="ru"):
@@ -1129,7 +1145,7 @@ async def show_lesson(m: Message, uid, skip_intro=False):
         return await m.answer(pay_text(uid), reply_markup=pro_kb())
     w = wait_until(uid)
     if w:
-        return await m.answer(wait_text(w), reply_markup=vip_kb(uid))
+        return await m.answer(wait_text(w), reply_markup=wait_kb(uid))
     lvl, lesson, n, total, moved = current(uid)
     if moved:
         await m.answer(level_up_text(moved), parse_mode="HTML")
@@ -2314,7 +2330,7 @@ async def push_lesson(uid):
         return await bot.send_message(uid, pay_text(uid), reply_markup=pro_kb())
     w = wait_until(uid)
     if w:
-        return await bot.send_message(uid, wait_text(w), reply_markup=vip_kb(uid))
+        return await bot.send_message(uid, wait_text(w), reply_markup=wait_kb(uid))
     lvl, lesson, n, total, moved = current(uid)
     if moved:
         await bot.send_message(uid, level_up_text(moved), parse_mode="HTML")
@@ -3864,7 +3880,7 @@ def talk_link(uid):
                                                 "g": ulang(uid), "o": GOALS.get(user(uid)[0], "umumiy")[:40], "p": (talk_topic(uid) or "")[:100]},
                                                separators=(",", ":"), ensure_ascii=False).encode()).decode().rstrip("=")
     sig = hmac.new(TALK_SECRET.encode(), body.encode(), hashlib.sha256).hexdigest()
-    return f"{TALK_URL.rstrip('/')}/?t={body}.{sig}"
+    return f"{(TALK_URL or RUMIYO_URL).rstrip('/')}/?t={body}.{sig}"
 
 
 # ---------------- RuMio trener: 401 kunlik dars (GitHub Pages) ----------------
