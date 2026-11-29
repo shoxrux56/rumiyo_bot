@@ -3671,14 +3671,14 @@ async def notifier():
                             _lv, _ls, _n, _t, _mv = current(uid)
                             if _ls and not _mv:
                                 _tp = db.execute("SELECT topic FROM lessons WHERE id=?", (_ls[0],)).fetchone()
-                                ok = await send_voice_msg(uid, "open", kb=lesson_kb(_ls, uid), idle=0,
-                                                          extra={"kind": "lesson_open", "topic": (_tp[0] if _tp and _tp[0] else "")})
+                                ok = await asyncio.wait_for(send_voice_msg(uid, "open", kb=lesson_kb(_ls, uid), idle=0,
+                                                                           extra={"kind": "lesson_open", "topic": (_tp[0] if _tp and _tp[0] else "")}), 35)
                                 if ok:
                                     db.execute("UPDATE users SET notified=1 WHERE user_id=?", (uid,))
                                     db.commit()
                                     await asyncio.sleep(0.1)
                                     continue
-                    except Exception as e:
+                    except (Exception, asyncio.TimeoutError) as e:   # ovoz kech qolsa: oddiy matnli xabarga o'tamiz, navbat kutmaydi
                         print("ovozli dars xabari:", type(e).__name__, str(e)[:80])
                     ok = await send_safe(lambda: bot.send_message(uid, new_lesson_text(uid)))
                     if ok:  # faqat yuborilgandan keyin belgilaymiz: tarmoq xatosida foydalanuvchi yo'qolmaydi
