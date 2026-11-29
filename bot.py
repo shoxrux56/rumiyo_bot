@@ -1225,6 +1225,19 @@ def lesson_result(raw):
     return tuple(vals)
 
 
+
+async def voice_done(uid):
+    """Dars tugagach: Rumiyo ovozida «barakalla, keyingi dars ertaga ochiladi» (fonda, javobni to'xtatmaydi)."""
+    try:
+        if not (RUMIYO_URL and TALK_SECRET):
+            return
+        w = wait_until(uid)
+        at = f"{datetime.fromtimestamp(w, TZ):%H:%M}" if w else "12:00"
+        await send_voice_msg(uid, "done", idle=0, extra={"kind": "lesson_done", "opens": at})
+    except Exception as e:
+        print("ovozli tabrik:", type(e).__name__, str(e)[:80])
+
+
 async def got_lesson_test(m, uid, res, via_site=False):
     lid, s, n = res
     if isinstance(lid, int) and lid <= -1000:   # daraja imtihoni (-1002..-1006) yoki hafta sinovi (-2000)
@@ -1241,6 +1254,7 @@ async def got_lesson_test(m, uid, res, via_site=False):
     _lv, _l, _no, _tot, _mv = current(uid)
     finish_lesson(uid, lid)
     await m.answer(f"✅ Zo'r! Natija: {s}/{n}. {_lv} · {_no}-dars tugadi." + speak_tip(uid, was) + review_tip(), reply_markup=main_menu())
+    asyncio.create_task(voice_done(uid))
     if RUMIYO_URL and TALK_SECRET and (is_paid(uid) or is_admin(uid)) and not via_site:
         await m.answer(f"🗣 Bugun o'rganganingizni o'zingiz tanlagan ustoz bilan {'inglizcha' if ulang(uid) == 'en' else 'ruscha'} gaplashib mustahkamlang (10 daqiqa). Ustozni tanlaysiz: do'stona, jahldor, ehtirosli yoki shirin so'z 🙂",
                        reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🗣 AI bilan suhbat", web_app=WebAppInfo(url=rm_link(uid, lesson, s, n)))]]))
@@ -1267,6 +1281,7 @@ async def lesson_done(c: CallbackQuery):
     await c.answer("✅ Zo'r!")
     tip = speak_tip(uid, was) + review_tip()
     await c.message.answer(tip.strip())
+    asyncio.create_task(voice_done(uid))
     await show_lesson(c.message, uid)
 
 
@@ -3650,6 +3665,21 @@ async def notifier():
                         db.execute("UPDATE users SET notified=1 WHERE user_id=?", (uid,))
                         db.commit()
                         continue
+                    ok = False
+                    try:  # avval ovozli xabar (hazil bilan «dars boshlandi, kir»), tagida darsga kirish tugmasi
+                        if RUMIYO_URL and TALK_SECRET and not need_placement(uid) and not wait_until(uid):
+                            _lv, _ls, _n, _t, _mv = current(uid)
+                            if _ls and not _mv:
+                                _tp = db.execute("SELECT topic FROM lessons WHERE id=?", (_ls[0],)).fetchone()
+                                ok = await send_voice_msg(uid, "open", kb=lesson_kb(_ls, uid), idle=0,
+                                                          extra={"kind": "lesson_open", "topic": (_tp[0] if _tp and _tp[0] else "")})
+                                if ok:
+                                    db.execute("UPDATE users SET notified=1 WHERE user_id=?", (uid,))
+                                    db.commit()
+                                    await asyncio.sleep(0.1)
+                                    continue
+                    except Exception as e:
+                        print("ovozli dars xabari:", type(e).__name__, str(e)[:80])
                     ok = await send_safe(lambda: bot.send_message(uid, new_lesson_text(uid)))
                     if ok:  # faqat yuborilgandan keyin belgilaymiz: tarmoq xatosida foydalanuvchi yo'qolmaydi
                         db.execute("UPDATE users SET notified=1 WHERE user_id=?", (uid,))
@@ -5585,6 +5615,8 @@ VOICE_LINES = {
     "comeback": ["{name}, sizni juda sog'indim! Eslaysizmi, birga o'rganayotgan edik. Qaytib keling, qayerda to'xtagan bo'lsak, o'sha yerdan davom etamiz.",
                  "{name}, gaplar esdan chiqmasin deb aytgandim-ku! Hali kech emas. Bugun bitta qisqa darsga kiring."],
     "last": ["{name}, men hali ham sizni kutyapman. Hech qachon kech emas, bugun bir qadam tashlang, kiring darsga!"],
+    "done": ["{name}, barakalla, bugungi darsni tugatdingiz! Endi dam oling, keyingi dars ertaga ochiladi. Men kutaman!"],
+    "open": ["{name}, dars boshlandi, tez kiring! Pastdagi tugmani bosing, men tayyorman!"],
     "weekly": ["{name}, bu hafta zo'r o'qidingiz, barakalla! Endi hafta sinoviga kiring, o'rgangan gaplaringiz esingizdami, ko'ramiz."],
 }
 
@@ -5624,7 +5656,7 @@ async def rm_audio(text, persona=None, ctx=None):
         return None
 
 
-VOICE_IDLE = {"missed": 30, "comeback": 100, "last": 400}      # soat (taxminan), /ovoz sinovi uchun
+VOICE_IDLE = {"done": 0, "open": 0, "missed": 30, "comeback": 100, "last": 400}      # soat (taxminan), /ovoz sinovi uchun
 
 
 async def send_voice_msg(uid, kind, kb=None, idle=None, extra=None):
