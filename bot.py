@@ -123,7 +123,7 @@ NAMES = {"v": "lug'at boyligi", "g": "grammatika"}
 LESSON_LEVELS = list(LEVELS)  # A0 ham dars darajasi
 ADMIN_IDS = {int(x) for x in os.getenv("ADMIN_IDS", "").replace(" ", "").split(",") if x.isdigit()}
 SITE_ALL = os.getenv("SITE_ALL") != "0"  # 1 bo'lsa: hamma (bepul ham) darsni Rumiyo saytida o'tadi (salom, dars, suhbat)
-UNLOCK_HOUR = int(os.getenv("UNLOCK_HOUR", "12"))  # keyingi dars shu soatda ochiladi (Toshkent vaqti)
+UNLOCK_HOUR = int(os.getenv("UNLOCK_HOUR", "6"))  # keyingi dars shu soatda ochiladi (Toshkent vaqti)
 TZ = timezone(timedelta(hours=5))
 FREE_LESSONS = int(os.getenv("FREE_LESSONS", "1"))  # boshidagi bepul darslar soni
 PRICE = os.getenv("PRICE", "").strip()  # masalan: 199 000 so'm
@@ -922,7 +922,7 @@ def intro_ids(lang="ru"):
 
 
 def finish_lesson(uid, lid):
-    """Darsni tugatilgan deb belgilaydi va keyingi darsni ertaga soat 12:00 ga qoldiradi.
+    """Darsni tugatilgan deb belgilaydi va keyingi darsni ertaga soat UNLOCK_HOUR (6:00) ga qoldiradi.
     Istisno: alifbo va sanash darslari (A0 ning ilk 2 tasi) ketma-ket, kutmasdan o'tiladi."""
     db.execute("INSERT OR IGNORE INTO progress(user_id, lesson_id) VALUES(?, ?)", (uid, lid))
     intro = intro_ids(ulang(uid))
@@ -1076,18 +1076,13 @@ def wait_text(ts):
     left = max(1, -(-(ts - now()) // 60))
     return (f"⏳ Bugungi dars tugadi. Keyingi dars ertaga soat {d:%H:%M} da ochiladi "
             f"({left // 60} soat {left % 60} daqiqadan keyin).\n\n"
-            "🗣 Xohlasangiz, hozir Rumiyo bilan gaplashing: u bilan har kuni xohlagancha suhbatlashish mumkin. Pastdagi tugmani bosing.\n"
+            "🗣 Rumiyo bilan har kuni xohlagancha gaplashish mumkin: treningdagi «Rumiyo bilan gaplashish» tugmasi orqali.\n"
             "Esdan chiqqan mavzularni «📚 Darslarim» orqali qayta ko'rib chiqing 🙂")
 
 
 def wait_kb(uid):
     """Dars tugagach: «Rumiyo bilan gaplashish» (hamma uchun) + kerak bo'lsa VIP tugmasi."""
     rows = []
-    try:
-        if (TALK_URL or RUMIYO_URL) and TALK_SECRET:
-            rows.append([InlineKeyboardButton(text="🗣 Rumiyo bilan gaplashish", web_app=WebAppInfo(url=talk_link(uid)))])
-    except Exception as e:
-        print("suhbat tugmasi:", e)
     v = vip_kb(uid)
     if v:
         rows += v.inline_keyboard
