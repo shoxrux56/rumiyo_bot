@@ -1074,10 +1074,13 @@ def wait_until(uid):
 def wait_text(ts):
     d = datetime.fromtimestamp(ts, TZ)
     left = max(1, -(-(ts - now()) // 60))
-    return (f"⏳ Bugungi dars tugadi. Keyingi dars ertaga soat {d:%H:%M} da ochiladi "
-            f"({left // 60} soat {left % 60} daqiqadan keyin).\n\n"
-            "🗣 Rumiyo bilan har kuni xohlagancha gaplashish mumkin: treningdagi «Rumiyo bilan gaplashish» tugmasi orqali.\n"
-            "Esdan chiqqan mavzularni «📚 Darslarim» orqali qayta ko'rib chiqing 🙂")
+    t = (f"⏳ Bugungi dars tugadi. Keyingi dars ertaga soat {d:%H:%M} da ochiladi "
+         f"({left // 60} soat {left % 60} daqiqadan keyin).\n\n"
+         "🗣 Rumiyo bilan har kuni xohlagancha gaplashish mumkin: treningdagi «Rumiyo bilan gaplashish» tugmasi orqali.\n")
+    if PAID_MODE:
+        t += ("\n💎 VIP da ertani kutmaysiz: xohlagancha dars o'tasiz va har darsdan keyin Rumiyo bilan gaplashasiz. "
+              "Pastdagi «VIP ga o'tish» tugmasini bosing.\n\n")
+    return t + "Esdan chiqqan mavzularni «📚 Darslarim» orqali qayta ko'rib chiqing 🙂"
 
 
 def wait_kb(uid):
