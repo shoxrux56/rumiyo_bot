@@ -1075,8 +1075,7 @@ def wait_text(ts):
     d = datetime.fromtimestamp(ts, TZ)
     left = max(1, -(-(ts - now()) // 60))
     t = (f"⏳ Bugungi dars tugadi. Keyingi dars ertaga soat {d:%H:%M} da ochiladi "
-         f"({left // 60} soat {left % 60} daqiqadan keyin).\n\n"
-         "🗣 Rumiyo bilan har kuni xohlagancha gaplashish mumkin: treningdagi «Rumiyo bilan gaplashish» tugmasi orqali.\n")
+         f"({left // 60} soat {left % 60} daqiqadan keyin).\n")
     if PAID_MODE:
         t += ("\n💎 VIP da ertani kutmaysiz: xohlagancha dars o'tasiz va har darsdan keyin Rumiyo bilan gaplashasiz. "
               "Pastdagi «VIP ga o'tish» tugmasini bosing.\n\n")
