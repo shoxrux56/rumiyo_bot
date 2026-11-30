@@ -1691,10 +1691,10 @@ async def admin_cb(c: CallbackQuery):
         mode = p[2] if len(p) > 2 and p[2] in ("strong", "paid") else "free"
         pending[uid] = ("rkey", mode)
         if mode == "strong":
-            msg = ("💎 KUCHLI Gemini kalitni (AIza...) yuboring: yangi o'quvchining dastlabki 3 kuni shu kalit va kuchli model bilan ishlaydi. "
+            msg = ("💎 KUCHLI Gemini kalitni (AIza... yoki AQ....) yuboring: yangi o'quvchining dastlabki 3 kuni shu kalit va kuchli model bilan ishlaydi. "
                    "Eskisi almashadi. Xabar darhol o'chiriladi.\nKalitni hech kimga va GitHub'ga bermang.")
         elif mode == "paid":
-            msg = ("💰 PULLIK Gemini kalitni (AIza...) yuboring: bepul kalitlarning kuchi yetmasa shu ishlaydi (arzon model). "
+            msg = ("💰 PULLIK Gemini kalitni (AIza... yoki AQ....) yuboring: bepul kalitlarning kuchi yetmasa shu ishlaydi (arzon model). "
                    "Eskisi almashadi. Xabar darhol o'chiriladi.\nKalitni hech kimga va GitHub'ga bermang.")
         else:
             msg = ("🆓 Bepul kalitlarni shu yerga yuboring: Groq, OpenRouter yoki Gemini (qaysi ekanini bot o'zi biladi). "
@@ -2110,7 +2110,8 @@ def rm_list(page=0):
                        [("📥 Zaxira fayl", "adm:rmjson"), ("📤 Fayldan qo'shish", "adm:rmimp")], [("⬅️ Orqaga", "adm:rm")])
 
 
-RK_KINDS = {"groq": ("Groq", "gsk_"), "openrouter": ("OpenRouter", "sk-or-"), "gemini": ("Gemini", "AIza"), "gemini_paid": ("Gemini 💰", "AIza"), "gemini_strong": ("Gemini 💎", "AIza")}
+GEM_PREF = ("AIza", "AQ.")   # Google endi yangi kalitlarni "AQ." bilan beradi (AIza eskirmoqda)
+RK_KINDS = {"groq": ("Groq", "gsk_"), "openrouter": ("OpenRouter", "sk-or-"), "gemini": ("Gemini", GEM_PREF), "gemini_paid": ("Gemini 💰", GEM_PREF), "gemini_strong": ("Gemini 💎", GEM_PREF)}
 
 
 def rk_get(kind):
@@ -2189,7 +2190,7 @@ async def rk_input(m: Message):
     single = {"strong": "gemini_strong", "paid": "gemini_paid"}.get(mode)
     for k in toks:
         if single:
-            kind = single if k.startswith("AIza") else None
+            kind = single if k.startswith(GEM_PREF) else None
         else:
             kind = next((kd for kd, (_, pref) in RK_KINDS.items() if kd not in ("gemini_paid", "gemini_strong") and k.startswith(pref)), None)
         if not kind or not (20 < len(k) < 250):
@@ -2202,7 +2203,7 @@ async def rk_input(m: Message):
         rk_save(kind, ks + [k])
         added[kind] = added.get(kind, 0) + 1
     if not added and not dup:
-        return await bot.send_message(uid, "Bu Groq (gsk_), OpenRouter (sk-or-) yoki Gemini (AIza) kaliti emas. Qayta yuboring yoki /admin.")
+        return await bot.send_message(uid, "Bu Groq (gsk_), OpenRouter (sk-or-) yoki Gemini (AIza / AQ.) kaliti emas. Qayta yuboring yoki /admin.")
     sent = await rm_push_keys() if added else None
     text, kb = rk_view()
     info = ", ".join(f"{RK_KINDS[kd][0]} +{n}" for kd, n in added.items()) or "yangi kalit yo'q"
