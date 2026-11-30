@@ -2278,8 +2278,10 @@ def rm_link(uid, lesson, s, n, intro=False, go=False):
     body = base64.urlsafe_b64encode(json.dumps({"u": uid, "l": eff(user(uid)[1]), "e": int(time.time()) + 86400, "d": int(d.group(1)) if d else 0, "g": ulang(uid),
                                                 "t": ((topic[0] if topic else "") or "")[:100], "s": s, "n": n,
                                                 "v": 1 if (is_paid(uid) or is_admin(uid) or SITE_ALL) else 0, "i": lesson[0], "x": lesson[1] or "",
+                                                "vp": 1 if is_paid(uid) else 0, "uh": UNLOCK_HOUR,
                                                 **({"rc": "s"} if meta_get(f"rc{uid}") == "s" else {}),
-                                                **({"h": 1, "k": current(uid)[2], "p": int(PASS * 100)} if intro else {"h": 2} if go else {})},
+                                                "k": current(uid)[2],
+                                                **({"h": 1, "p": int(PASS * 100)} if intro else {"h": 2} if go else {})},
                                                separators=(",", ":"), ensure_ascii=False).encode()).decode().rstrip("=")
     sig = hmac.new(TALK_SECRET.encode(), body.encode(), hashlib.sha256).hexdigest()
     return f"{RUMIYO_URL.rstrip('/')}/?t={body}.{sig}"
