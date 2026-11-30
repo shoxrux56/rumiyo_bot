@@ -68,6 +68,7 @@ def migrate():
     db.execute("CREATE TABLE IF NOT EXISTS payments(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, "
                "file_id TEXT, kind TEXT, status TEXT DEFAULT 'pending')")
     db.execute("CREATE TABLE IF NOT EXISTS progress(user_id INTEGER, lesson_id INTEGER, PRIMARY KEY(user_id, lesson_id))")
+    db.execute("CREATE TABLE IF NOT EXISTS ldays(user_id INTEGER, day TEXT, PRIMARY KEY(user_id, day))")   # 🔥 ketma-ket kunlar
     try:  # A0 joylashtirishda o'tkazib yuborilgan darslar (bepul dars hisobiga kirmaydi)
         db.execute("ALTER TABLE progress ADD COLUMN skipped INTEGER DEFAULT 0")
     except sqlite3.OperationalError:
@@ -921,10 +922,30 @@ def intro_ids(lang="ru"):
                                      (lang, INTRO_LESSONS))]
 
 
+
+def streak(uid):
+    """Duolingo kabi: necha kun ketma-ket dars tugatgan (bugun qilmagan bo'lsa, kechagacha)."""
+    days = {r[0] for r in db.execute("SELECT day FROM ldays WHERE user_id=?", (uid,))}
+    d = datetime.now(TZ).date()
+    if d.strftime("%Y-%m-%d") not in days:
+        d -= timedelta(days=1)
+    n = 0
+    while d.strftime("%Y-%m-%d") in days:
+        n += 1
+        d -= timedelta(days=1)
+    return n
+
+
+def streak_line(uid):
+    n = streak(uid)
+    return f"\n\n🔥 {n} kun ketma-ket dars qildingiz, molodets! Ertaga ham kiring: olovingiz o'chmasin." if n >= 2 else ""
+
+
 def finish_lesson(uid, lid):
     """Darsni tugatilgan deb belgilaydi va keyingi darsni ertaga soat UNLOCK_HOUR (6:00) ga qoldiradi.
     Istisno: alifbo va sanash darslari (A0 ning ilk 2 tasi) ketma-ket, kutmasdan o'tiladi."""
     db.execute("INSERT OR IGNORE INTO progress(user_id, lesson_id) VALUES(?, ?)", (uid, lid))
+    db.execute("INSERT OR IGNORE INTO ldays(user_id, day) VALUES(?, ?)", (uid, datetime.now(TZ).strftime("%Y-%m-%d")))
     intro = intro_ids(ulang(uid))
     done = {r[0] for r in db.execute("SELECT lesson_id FROM progress WHERE user_id=?", (uid,))}
     if not (lid in intro and any(i not in done for i in intro)):
@@ -1242,7 +1263,7 @@ async def got_lesson_test(m, uid, res, via_site=False):
     was = talk_blocked(uid)
     _lv, _l, _no, _tot, _mv = current(uid)
     finish_lesson(uid, lid)
-    await m.answer(f"✅ Zo'r! Natija: {s}/{n}. {_lv} · {_no}-dars tugadi." + speak_tip(uid, was) + review_tip(), reply_markup=main_menu())
+    await m.answer(f"✅ Zo'r! Natija: {s}/{n}. {_lv} · {_no}-dars tugadi." + streak_line(uid) + speak_tip(uid, was) + review_tip(), reply_markup=main_menu())
     asyncio.create_task(voice_done(uid))
     if RUMIYO_URL and TALK_SECRET and not via_site:
         await m.answer(f"🗣 Bugun o'rganganingizni o'zingiz tanlagan ustoz bilan {'inglizcha' if ulang(uid) == 'en' else 'ruscha'} gaplashib mustahkamlang (10 daqiqa). Ustozni tanlaysiz: do'stona, jahldor, ehtirosli yoki shirin so'z 🙂",
@@ -1627,7 +1648,7 @@ async def reset_all(m: Message):
     uid = m.from_user.id
     if not is_admin(uid):
         return
-    for t, col in (("users", "user_id"), ("progress", "user_id"), ("payments", "user_id"), ("pay_wait", "user_id"), ("talk_use", "user_id"),
+    for t, col in (("users", "user_id"), ("progress", "user_id"), ("ldays", "user_id"), ("payments", "user_id"), ("pay_wait", "user_id"), ("talk_use", "user_id"),
                    ("referrals", "invited"), ("payouts", "user_id"), ("earnings", "user_id"), ("user_promo", "user_id")):
         try:
             db.execute(f"DELETE FROM {t} WHERE {col}=?", (uid,))
