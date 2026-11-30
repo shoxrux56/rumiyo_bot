@@ -1229,6 +1229,8 @@ async def got_lesson_test(m, uid, res, via_site=False):
     lid, s, n = res
     if isinstance(lid, int) and lid <= -1000:   # daraja imtihoni (-1002..-1006) yoki hafta sinovi (-2000)
         return await got_exam(m, uid, lid, s, n)
+    if via_site and db.execute("SELECT 1 FROM progress WHERE user_id=? AND lesson_id=?", (uid, lid)).fetchone():
+        return   # natija ikkinchi marta keldi (o'zi yuborildi + Rumiyo tugmasi): dars allaqachon tugagan, jim o'tamiz
     lesson = current(uid)[1] if user(uid)[1] and not locked(uid) else None
     if lesson is None or lid != lesson[0] or not lesson[2]:
         return await m.answer("Bu test hozirgi darsingizga mos kelmadi. /dars ni bosing.", reply_markup=main_menu())
