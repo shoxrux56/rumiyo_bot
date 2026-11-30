@@ -3629,6 +3629,64 @@ async def send_safe(coro_fn, tries=3):
     return False
 
 
+
+# ---------------- kunlik shirin ovozli xabar (Rumiyo, ayol ovozi, hazil bilan) ----------------
+DAILY_VOICE = os.getenv("DAILY_VOICE") != "0"      # soat UNLOCK_HOUR da: «dars ochildi, kutamiz» / «nega tugatmadingiz?» ovozi + tugma
+DAILY_FALLBACK = {"daily_open": "Voy, darsimiz boshlandi! Men allaqachon tayyorman, choyimni ham damlab qo'ydim. Tezroq kiring, biz sizni kutamiz!",
+                  "daily_missed": "Hmm, kechagi darsni tugatmay ketibsiz-ku! Men esa kutib o'tiribman, xafa bo'lib qoldim. Kiring, ikki daqiqa bo'lsa ham mayli, biz sizni kutyapmiz!"}
+_DCLIP = {}      # kind -> (kun, telegram file_id): ovoz kuniga bir marta yaratiladi, hammaga shu yuboriladi
+_DFAIL = {}      # kind -> keyingi urinish vaqti (server ishlamasa har odam uchun qayta urinmaymiz)
+
+
+async def send_daily_voice(uid, kind, kb):
+    """Bugungi umumiy ovozli xabarni yuboradi; birinchi odamda yaratib, keyingilarga Telegram file_id bilan (tez, server qiynalmaydi)."""
+    day = datetime.now(TZ).strftime("%Y-%m-%d")
+    c = _DCLIP.get(kind)
+    if c and c[0] == day:
+        return await send_safe(lambda: bot.send_voice(uid, c[1], reply_markup=kb))
+    if time.time() < _DFAIL.get(kind, 0):
+        return False
+    audio = await rm_audio(DAILY_FALLBACK[kind], persona="sweet", ctx={"uid": 0, "kind": kind, "idle_hours": 0})
+    if not audio:
+        _DFAIL[kind] = time.time() + 1800
+        return False
+    try:
+        msg = await bot.send_voice(uid, BufferedInputFile(audio, filename="rumiyo.mp3"), reply_markup=kb)
+        _DCLIP[kind] = (day, msg.voice.file_id if msg.voice else (msg.audio.file_id if msg.audio else None))
+        if not _DCLIP[kind][1]:
+            _DCLIP.pop(kind, None)
+        return True
+    except TelegramForbiddenError:
+        return False
+
+
+async def daily_missed_loop():
+    """Har kuni soat UNLOCK_HOUR da: darsi ochiq-u, tugatmagan (1 soatdan 7 kungacha) hammaga shirin ovozli «nega tugatmadingiz?» + tugma."""
+    await asyncio.sleep(90)
+    while True:
+        try:
+            dt = datetime.now(TZ)
+            day = dt.strftime("%Y-%m-%d")
+            if DAILY_VOICE and RUMIYO_URL and TALK_SECRET and UNLOCK_HOUR <= dt.hour < 21 and meta_get("dmiss_day") != day:
+                meta_set("dmiss_day", day)
+                t = now()
+                rows = db.execute("SELECT user_id FROM users WHERE level IS NOT NULL AND notified=1 AND next_at>0 AND next_at<=? AND next_at>=?",
+                                  (t - 3600, t - 7 * 86400)).fetchall()
+                kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="📖 Darsga kirish", callback_data="rmgo")]])
+                for (uid,) in rows:
+                    try:
+                        if paywalled(uid) or wait_until(uid):
+                            continue
+                        if not await send_daily_voice(uid, "daily_missed", kb):
+                            await send_safe(lambda: bot.send_message(uid, "😔 Kechagi darsni tugatmadingiz-ku! Kiring, biz sizni kutyapmiz 🙂", reply_markup=kb))
+                    except Exception as e:
+                        print("kunlik eslatma:", uid, type(e).__name__)
+                    await asyncio.sleep(0.1)
+        except Exception as e:
+            print("kunlik eslatma xatosi:", e)
+        await asyncio.sleep(300)
+
+
 async def notifier():
     """Har daqiqada: vaqti kelgan foydalanuvchilarga 'yangi dars ochildi' deb yozadi (sekin-asta, Telegram limitidan oshmasdan)."""
     while True:
@@ -3642,12 +3700,11 @@ async def notifier():
                         continue
                     ok = False
                     try:  # avval ovozli xabar (hazil bilan «dars boshlandi, kir»), tagida darsga kirish tugmasi
-                        if RUMIYO_URL and TALK_SECRET and not need_placement(uid) and not wait_until(uid):
+                        if DAILY_VOICE and RUMIYO_URL and TALK_SECRET and not need_placement(uid) and not wait_until(uid):
                             _lv, _ls, _n, _t, _mv = current(uid)
                             if _ls and not _mv:
                                 _tp = db.execute("SELECT topic FROM lessons WHERE id=?", (_ls[0],)).fetchone()
-                                ok = await asyncio.wait_for(send_voice_msg(uid, "open", kb=lesson_kb(_ls, uid), idle=0,
-                                                                           extra={"kind": "lesson_open", "topic": (_tp[0] if _tp and _tp[0] else "")}), 35)
+                                ok = await asyncio.wait_for(send_daily_voice(uid, "daily_open", lesson_kb(_ls, uid)), 60)
                                 if ok:
                                     db.execute("UPDATE users SET notified=1 WHERE user_id=?", (uid,))
                                     db.commit()
@@ -5775,6 +5832,7 @@ async def main():
         print("ingliz kunlari qo'shilmadi:", e)
     asyncio.create_task(notifier())
     asyncio.create_task(reminder())
+    asyncio.create_task(daily_missed_loop())
     asyncio.create_task(weekly_loop())
     asyncio.create_task(site_results_loop())
     asyncio.create_task(keys_pusher())
