@@ -1236,7 +1236,7 @@ async def got_lesson_test(m, uid, res, via_site=False):
         return await m.answer("Bu test hozirgi darsingizga mos kelmadi. /dars ni bosing.", reply_markup=main_menu())
     if n < 1 or not 0 <= s <= n:
         return await m.answer("Natijani o'qib bo'lmadi. Testni qaytadan boshlang.")
-    if s / n < PASS:
+    if s / n < PASS and not via_site:   # trener (sayt) orqali: darsni oxirigacha tugatgan odam o'tgan hisoblanadi
         return await m.answer(f"📊 Natija: {s}/{n}. O'tish uchun kamida {int(PASS * 100)}% kerak.\n"
                               "Darsni yana bir bor o'qib, testni qayta topshiring 👇")
     was = talk_blocked(uid)
