@@ -3644,9 +3644,11 @@ async def send_daily_voice(uid, kind, kb):
     c = _DCLIP.get(kind)
     if c and c[0] == day:
         return await send_safe(lambda: bot.send_voice(uid, c[1], reply_markup=kb))
-    if time.time() < _DFAIL.get(kind, 0):
-        return False
-    audio = await rm_audio(DAILY_FALLBACK[kind], persona="sweet", ctx={"uid": 0, "kind": kind, "idle_hours": 0})
+    audio = _dpre_get(kind, day)          # odatda tunda (hech kim gaplashmayotganda) tayyorlab qo'yilgan bo'ladi
+    if not audio:
+        if time.time() < _DFAIL.get(kind, 0):
+            return False
+        audio = await rm_audio(DAILY_FALLBACK[kind], persona="sweet", ctx={"uid": 0, "kind": kind, "idle_hours": 0})
     if not audio:
         _DFAIL[kind] = time.time() + 1800
         return False
@@ -3658,6 +3660,53 @@ async def send_daily_voice(uid, kind, kb):
         return True
     except TelegramForbiddenError:
         return False
+
+
+
+DPRE_DIR = os.path.join(os.path.dirname(os.path.abspath(DB_PATH)) if DB_PATH != ":memory:" else "/tmp", "daily_voice")
+DPRE_HOURS = (int(os.getenv("DPRE_FROM", "3")), int(os.getenv("DPRE_TO", "5")))   # tunda, Rumiyo bo'sh paytda tayyorlanadi
+
+
+def _dpre_path(kind, day):
+    return os.path.join(DPRE_DIR, f"{day}_{kind}.mp3")
+
+
+def _dpre_get(kind, day):
+    try:
+        with open(_dpre_path(kind, day), "rb") as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+async def daily_prepare_loop():
+    """Tunda (soat 3–5, Rumiyo bilan deyarli hech kim gaplashmaydi) bugungi ikkala ovozli xabarni oldindan tayyorlaydi.
+    Ertalab soat 6 da hech narsa yaratilmaydi, faqat tayyor fayl yuboriladi: Rumiyo sayti qotmaydi."""
+    await asyncio.sleep(60)
+    while True:
+        try:
+            dt = datetime.now(TZ)
+            day = dt.strftime("%Y-%m-%d")
+            if DAILY_VOICE and RUMIYO_URL and TALK_SECRET and DPRE_HOURS[0] <= dt.hour < DPRE_HOURS[1]:
+                os.makedirs(DPRE_DIR, exist_ok=True)
+                for kind in ("daily_open", "daily_missed"):
+                    if _dpre_get(kind, day):
+                        continue
+                    audio = await rm_audio(DAILY_FALLBACK[kind], persona="sweet", ctx={"uid": 0, "kind": kind, "idle_hours": 0})
+                    if audio:
+                        with open(_dpre_path(kind, day), "wb") as f:
+                            f.write(audio)
+                        print("kunlik ovoz tayyor:", kind)
+                    await asyncio.sleep(20)
+                for fn in os.listdir(DPRE_DIR):     # eski kunlarni tozalash
+                    if not fn.startswith(day):
+                        try:
+                            os.remove(os.path.join(DPRE_DIR, fn))
+                        except OSError:
+                            pass
+        except Exception as e:
+            print("kunlik ovoz tayyorlash:", type(e).__name__, str(e)[:80])
+        await asyncio.sleep(600)
 
 
 async def daily_missed_loop():
@@ -5833,6 +5882,7 @@ async def main():
     asyncio.create_task(notifier())
     asyncio.create_task(reminder())
     asyncio.create_task(daily_missed_loop())
+    asyncio.create_task(daily_prepare_loop())
     asyncio.create_task(weekly_loop())
     asyncio.create_task(site_results_loop())
     asyncio.create_task(keys_pusher())
