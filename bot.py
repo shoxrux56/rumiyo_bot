@@ -1264,6 +1264,13 @@ async def got_lesson_test(m, uid, res, via_site=False):
     _lv, _l, _no, _tot, _mv = current(uid)
     finish_lesson(uid, lid)
     await m.answer(f"✅ Zo'r! Natija: {s}/{n}. {_lv} · {_no}-dars tugadi." + streak_line(uid) + speak_tip(uid, was) + review_tip(), reply_markup=main_menu())
+    if via_site and RUMIYO_URL.startswith("https://") and TALK_SECRET:   # dars tugadi: Rumiyo bilan darsdan keyingi suhbat (talaffuz + bugungi so'zlar)
+        try:
+            await m.answer("🗣 Rumiyo sizni kutyapti: bugungi gaplarni birga aytamiz va suhbatlashamiz. Treningdagi yashil tugma yoki shu tugma orqali kiring 👇",
+                           reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
+                               text="🗣 Rumiyo bilan suhbat", web_app=WebAppInfo(url=rm_link(uid, lesson, s, n, post=True)))]]))
+        except Exception as e:
+            print("suhbat tugmasi:", type(e).__name__)
     asyncio.create_task(voice_done(uid))
     if RUMIYO_URL and TALK_SECRET and not via_site:
         await m.answer(f"🗣 Bugun o'rganganingizni o'zingiz tanlagan ustoz bilan {'inglizcha' if ulang(uid) == 'en' else 'ruscha'} gaplashib mustahkamlang (10 daqiqa). Ustozni tanlaysiz: do'stona, jahldor, ehtirosli yoki shirin so'z 🙂",
@@ -2294,7 +2301,7 @@ async def rm_import(m: Message):
     await m.answer(f"✅ {new} ta yangi gap qo'shildi. Jami: {rm_count()} ta.", reply_markup=kb_of([("⬅️ Orqaga", "adm:rm")]))
 
 
-def rm_link(uid, lesson, s, n, intro=False, go=False):
+def rm_link(uid, lesson, s, n, intro=False, go=False, post=False):
     """Dars testidan keyin: Rumiyo saytiga imzolangan 24 soatlik havola (kun raqami, mavzu, test natijasi ichida)."""
     import base64, hashlib, hmac
     d = re.search(r"[?&]d=(\d+)", lesson[1] or "")
@@ -2305,7 +2312,8 @@ def rm_link(uid, lesson, s, n, intro=False, go=False):
                                                 "vp": 1 if is_paid(uid) else 0, "uh": UNLOCK_HOUR, "sk": streak(uid), "st": 1 if db.execute("SELECT 1 FROM ldays WHERE user_id=? AND day=?", (uid, datetime.now(TZ).strftime("%Y-%m-%d"))).fetchone() else 0,
                                                 **({"rc": "s"} if meta_get(f"rc{uid}") == "s" else {}),
                                                 "k": current(uid)[2],
-                                                **({"h": 1, "p": int(PASS * 100)} if intro else {"h": 2} if go else {})},
+                                                **({"f": 1} if db.execute("SELECT 1 FROM progress WHERE user_id=? AND lesson_id=?", (uid, lesson[0])).fetchone() else {}),
+                                                **({"h": 6} if post else {"h": 1, "p": int(PASS * 100)} if intro else {"h": 2} if go else {})},
                                                separators=(",", ":"), ensure_ascii=False).encode()).decode().rstrip("=")
     sig = hmac.new(TALK_SECRET.encode(), body.encode(), hashlib.sha256).hexdigest()
     return f"{RUMIYO_URL.rstrip('/')}/?t={body}.{sig}"
