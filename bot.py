@@ -1871,6 +1871,8 @@ async def admin_cb(c: CallbackQuery):
                    kb_of([("✅ Ha, tiklash", "adm:cloudrestoreyes"), ("❌ Yo'q", "adm:cloud")]))
     elif act == "cloudrestoreyes":
         ok, msg = await restore_from_channel()
+        if ok and keys_restore():
+            msg += " Kalitlar ham tiklandi."
         await c.message.answer(("✅ " if ok else "❌ ") + msg)
     elif act in ("lv", "add") and p[2] in LESSON_LEVELS:
         lv = p[2]
@@ -2165,6 +2167,7 @@ def rk_save(kind, ks):
         os.chmod(KEYS_PATH, 0o600)
     except OSError:
         pass
+    meta_set("keys_json", json.dumps(d))     # kalitlar bazada ham turadi: baza zaxira kanaliga ketadi va undan tiklanadi
 
 
 async def rm_push_keys():
@@ -3364,9 +3367,39 @@ async def cloud_backuper():
         await asyncio.sleep(60)
 
 
+
+def keys_restore():
+    """keys.json yo'q yoki bo'sh bo'lsa (masalan, baza zaxira kanalidan tiklangandan keyin), kalitlarni bazadan qayta yozadi."""
+    try:
+        with open(KEYS_PATH, encoding="utf-8") as f:
+            if any(json.load(f).values()):
+                return False
+    except (OSError, ValueError, AttributeError):
+        pass
+    raw = meta_get("keys_json")
+    if not raw:
+        return False
+    try:
+        with open(KEYS_PATH, "w", encoding="utf-8") as f:
+            f.write(raw)
+        os.chmod(KEYS_PATH, 0o600)
+    except OSError:
+        return False
+    return True
+
+
 async def startup_restore():
     """Bot yoqilganda baza bo'sh bo'lsa: kanal ma'lum bo'lsa tiklaydi, bo'lmasa adminga bir marta eslatadi."""
+    try:      # eski kalitlar faylda bo'lsa-yu bazada bo'lmasa, bazaga ham yozib qo'yamiz (zaxiraga tushsin)
+        with open(KEYS_PATH, encoding="utf-8") as f:
+            _raw = f.read()
+        if _raw.strip() and json.loads(_raw) and meta_get("keys_json") != _raw:
+            meta_set("keys_json", _raw)
+    except (OSError, ValueError):
+        pass
     if not db_is_empty():
+        if keys_restore():
+            print("kalitlar bazadan tiklandi")
         return
     if get_backup_chat():
         ok, msg = await restore_from_channel()
@@ -3868,6 +3901,7 @@ def save_groq_keys(ks):
         os.chmod(KEYS_PATH, 0o600)
     except OSError:
         pass
+    meta_set("keys_json", json.dumps(d))
 
 
 def set_groq_key(k):  # kalit qo'shadi (takrorlanmaydi)
