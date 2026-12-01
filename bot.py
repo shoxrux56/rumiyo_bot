@@ -1264,13 +1264,6 @@ async def got_lesson_test(m, uid, res, via_site=False):
     _lv, _l, _no, _tot, _mv = current(uid)
     finish_lesson(uid, lid)
     await m.answer(f"✅ Zo'r! Natija: {s}/{n}. {_lv} · {_no}-dars tugadi." + streak_line(uid) + speak_tip(uid, was) + review_tip(), reply_markup=main_menu())
-    if via_site and RUMIYO_URL.startswith("https://") and TALK_SECRET:   # dars tugadi: Rumiyo bilan darsdan keyingi suhbat (talaffuz + bugungi so'zlar)
-        try:
-            await m.answer("🗣 Rumiyo sizni kutyapti: bugungi gaplarni birga aytamiz va suhbatlashamiz. Treningdagi yashil tugma yoki shu tugma orqali kiring 👇",
-                           reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
-                               text="🗣 Rumiyo bilan suhbat", web_app=WebAppInfo(url=rm_link(uid, lesson, s, n, post=True)))]]))
-        except Exception as e:
-            print("suhbat tugmasi:", type(e).__name__)
     asyncio.create_task(voice_done(uid))
     if RUMIYO_URL and TALK_SECRET and not via_site:
         await m.answer(f"🗣 Bugun o'rganganingizni o'zingiz tanlagan ustoz bilan {'inglizcha' if ulang(uid) == 'en' else 'ruscha'} gaplashib mustahkamlang (10 daqiqa). Ustozni tanlaysiz: do'stona, jahldor, ehtirosli yoki shirin so'z 🙂",
