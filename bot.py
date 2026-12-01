@@ -5591,6 +5591,10 @@ def fix_wrong_a0():
     return n
 
 
+EN_A0 = [(1, "Harf yomg'iri: ingliz harflari"), (2, "Ingliz raqamlari"), (3, "Hello! Birinchi so'zlar"),
+         (5, "Oila a'zolari"), (6, "Ingliz tili o'yini")]  # a0-4 sahifasi a0-3 bilan bir xil, shuning uchun olinmaydi
+
+
 def en_a0_import():
     """Ingliz A0 darslari (harflar, raqamlar, birinchi so'zlar): har biri alohida sahifa va testi bilan. Qayta ishlatsa ikkilanmaydi."""
     base = EN_TRENER_URL.rstrip("/") + "/"
