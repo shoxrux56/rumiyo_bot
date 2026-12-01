@@ -69,6 +69,7 @@ def migrate():
                "file_id TEXT, kind TEXT, status TEXT DEFAULT 'pending')")
     db.execute("CREATE TABLE IF NOT EXISTS progress(user_id INTEGER, lesson_id INTEGER, PRIMARY KEY(user_id, lesson_id))")
     db.execute("CREATE TABLE IF NOT EXISTS ldays(user_id INTEGER, day TEXT, PRIMARY KEY(user_id, day))")   # 🔥 ketma-ket kunlar
+    db.execute("CREATE TABLE IF NOT EXISTS lmsg(user_id INTEGER, lesson_id INTEGER, msg_id INTEGER, PRIMARY KEY(user_id, msg_id))")  # dars tugmali xabarlar
     try:  # A0 joylashtirishda o'tkazib yuborilgan darslar (bepul dars hisobiga kirmaydi)
         db.execute("ALTER TABLE progress ADD COLUMN skipped INTEGER DEFAULT 0")
     except sqlite3.OperationalError:
@@ -941,11 +942,39 @@ def streak_line(uid):
     return f"\n\n🔥 {n} kun ketma-ket dars qildingiz, molodets! Ertaga ham kiring: olovingiz o'chmasin." if n >= 2 else ""
 
 
+
+def track_lmsg(uid, lid, msg):
+    """Darsni ochish tugmasi bor xabarni eslab qoladi: dars tugagach tugmasi olib tashlanadi (eski havola qolmasin)."""
+    try:
+        if msg is not None and getattr(msg, "message_id", None):
+            db.execute("INSERT OR IGNORE INTO lmsg(user_id, lesson_id, msg_id) VALUES(?,?,?)", (uid, lid, msg.message_id))
+            db.commit()
+    except Exception as e:
+        print("dars xabari:", type(e).__name__)
+
+
+async def strip_lesson_buttons(uid, lid):
+    """Tugagan darsning chatdagi barcha «Darsni ochish» tugmalarini olib tashlaydi."""
+    rows = db.execute("SELECT msg_id FROM lmsg WHERE user_id=? AND lesson_id=?", (uid, lid)).fetchall()
+    for (mid,) in rows:
+        try:
+            await bot.edit_message_reply_markup(chat_id=uid, message_id=mid, reply_markup=None)
+        except Exception:
+            pass
+        await asyncio.sleep(0.05)
+    db.execute("DELETE FROM lmsg WHERE user_id=? AND lesson_id=?", (uid, lid))
+    db.commit()
+
+
 def finish_lesson(uid, lid):
     """Darsni tugatilgan deb belgilaydi va keyingi darsni ertaga soat UNLOCK_HOUR (6:00) ga qoldiradi.
     Istisno: alifbo va sanash darslari (A0 ning ilk 2 tasi) ketma-ket, kutmasdan o'tiladi."""
     db.execute("INSERT OR IGNORE INTO progress(user_id, lesson_id) VALUES(?, ?)", (uid, lid))
     db.execute("INSERT OR IGNORE INTO ldays(user_id, day) VALUES(?, ?)", (uid, datetime.now(TZ).strftime("%Y-%m-%d")))
+    try:
+        asyncio.get_running_loop().create_task(strip_lesson_buttons(uid, lid))
+    except RuntimeError:
+        pass
     intro = intro_ids(ulang(uid))
     done = {r[0] for r in db.execute("SELECT lesson_id FROM progress WHERE user_id=?", (uid,))}
     if not (lid in intro and any(i not in done for i in intro)):
@@ -1170,7 +1199,7 @@ async def show_lesson(m: Message, uid, skip_intro=False):
     if lesson is None:
         return await m.answer(f"{lvl} darajasi darslari tez orada qo'shiladi. Biroz kuting 🙂" if total == 0
                               else "🏆 Siz hozircha barcha darslarni tugatdingiz!", reply_markup=vip_kb(uid))
-    await m.answer(f"📚 {lvl} · {n}-dars (jami {total} ta)", reply_markup=lesson_kb(lesson, uid))
+    track_lmsg(uid, lesson[0], await m.answer(f"📚 {lvl} · {n}-dars (jami {total} ta)", reply_markup=lesson_kb(lesson, uid)))
 
 
 def intro_key(uid):
@@ -1648,7 +1677,7 @@ async def reset_all(m: Message):
     uid = m.from_user.id
     if not is_admin(uid):
         return
-    for t, col in (("users", "user_id"), ("progress", "user_id"), ("ldays", "user_id"), ("payments", "user_id"), ("pay_wait", "user_id"), ("talk_use", "user_id"),
+    for t, col in (("users", "user_id"), ("progress", "user_id"), ("ldays", "user_id"), ("lmsg", "user_id"), ("payments", "user_id"), ("pay_wait", "user_id"), ("talk_use", "user_id"),
                    ("referrals", "invited"), ("payouts", "user_id"), ("earnings", "user_id"), ("user_promo", "user_id")):
         try:
             db.execute(f"DELETE FROM {t} WHERE {col}=?", (uid,))
@@ -2362,7 +2391,7 @@ async def push_lesson(uid):
     if moved:
         await bot.send_message(uid, level_up_text(moved), parse_mode="HTML")
     if lesson:
-        await bot.send_message(uid, f"📚 {lvl} · {n}-dars (jami {total} ta)", reply_markup=lesson_kb(lesson, uid))
+        track_lmsg(uid, lesson[0], await bot.send_message(uid, f"📚 {lvl} · {n}-dars (jami {total} ta)", reply_markup=lesson_kb(lesson, uid)))
 
 
 # ---------------- to'lov: chek skrinshoti -> admin tasdiqlaydi ----------------
@@ -3693,12 +3722,19 @@ _DCLIP = {}      # kind -> (kun, telegram file_id): ovoz kuniga bir marta yarati
 _DFAIL = {}      # kind -> keyingi urinish vaqti (server ishlamasa har odam uchun qayta urinmaymiz)
 
 
-async def send_daily_voice(uid, kind, kb):
+async def send_daily_voice(uid, kind, kb, lid=None):
     """Bugungi umumiy ovozli xabarni yuboradi; birinchi odamda yaratib, keyingilarga Telegram file_id bilan (tez, server qiynalmaydi)."""
     day = datetime.now(TZ).strftime("%Y-%m-%d")
     c = _DCLIP.get(kind)
     if c and c[0] == day:
-        return await send_safe(lambda: bot.send_voice(uid, c[1], reply_markup=kb))
+        box = []
+
+        async def _sv():
+            box.append(await bot.send_voice(uid, c[1], reply_markup=kb))
+        ok = await send_safe(_sv)
+        if ok and lid and box:
+            track_lmsg(uid, lid, box[0])
+        return ok
     audio = _dpre_get(kind, day)          # odatda tunda (hech kim gaplashmayotganda) tayyorlab qo'yilgan bo'ladi
     if not audio:
         if time.time() < _DFAIL.get(kind, 0):
@@ -3709,6 +3745,8 @@ async def send_daily_voice(uid, kind, kb):
         return False
     try:
         msg = await bot.send_voice(uid, BufferedInputFile(audio, filename="rumiyo.mp3"), reply_markup=kb)
+        if lid:
+            track_lmsg(uid, lid, msg)
         _DCLIP[kind] = (day, msg.voice.file_id if msg.voice else (msg.audio.file_id if msg.audio else None))
         if not _DCLIP[kind][1]:
             _DCLIP.pop(kind, None)
@@ -3808,7 +3846,7 @@ async def notifier():
                             _lv, _ls, _n, _t, _mv = current(uid)
                             if _ls and not _mv:
                                 _tp = db.execute("SELECT topic FROM lessons WHERE id=?", (_ls[0],)).fetchone()
-                                ok = await asyncio.wait_for(send_daily_voice(uid, "daily_open", lesson_kb(_ls, uid)), 60)
+                                ok = await asyncio.wait_for(send_daily_voice(uid, "daily_open", lesson_kb(_ls, uid), lid=_ls[0]), 60)
                                 if ok:
                                     db.execute("UPDATE users SET notified=1 WHERE user_id=?", (uid,))
                                     db.commit()
