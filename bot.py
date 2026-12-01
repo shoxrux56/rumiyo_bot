@@ -2299,7 +2299,7 @@ def rm_link(uid, lesson, s, n, intro=False, go=False):
     body = base64.urlsafe_b64encode(json.dumps({"u": uid, "l": eff(user(uid)[1]), "e": int(time.time()) + 86400, "d": int(d.group(1)) if d else 0, "g": ulang(uid),
                                                 "t": ((topic[0] if topic else "") or "")[:100], "s": s, "n": n,
                                                 "v": 1 if (is_paid(uid) or is_admin(uid) or SITE_ALL) else 0, "i": lesson[0], "x": lesson[1] or "",
-                                                "vp": 1 if is_paid(uid) else 0, "uh": UNLOCK_HOUR,
+                                                "vp": 1 if is_paid(uid) else 0, "uh": UNLOCK_HOUR, "sk": streak(uid), "st": 1 if db.execute("SELECT 1 FROM ldays WHERE user_id=? AND day=?", (uid, datetime.now(TZ).strftime("%Y-%m-%d"))).fetchone() else 0,
                                                 **({"rc": "s"} if meta_get(f"rc{uid}") == "s" else {}),
                                                 "k": current(uid)[2],
                                                 **({"h": 1, "p": int(PASS * 100)} if intro else {"h": 2} if go else {})},
