@@ -3364,6 +3364,77 @@ async def cloud_backuper():
         await asyncio.sleep(60)
 
 
+
+# ---------- Rumiyo saytining bazasi: bot nusxasini o'zida va zaxira kanalida saqlaydi, server qayta yonsa qaytaradi ----------
+RMDB_EVERY = int(os.getenv("RMDB_EVERY", "600"))     # o'zgargan bo'lsa, ko'pi bilan 10 daqiqada bir nusxa
+
+
+def _rmdb_path():
+    return os.path.join(BACKUP_DIR, "rumiyo-sayt.db")
+
+
+async def _rm_raw(method, path, data=None):
+    async with aiohttp.ClientSession() as http, http.request(method, RUMIYO_URL.rstrip("/") + path, data=data,
+                                                             headers={"X-Secret": TALK_SECRET}, timeout=aiohttp.ClientTimeout(total=120)) as r:
+        return r.status, await r.read()
+
+
+async def rmdb_loop():
+    """Har daqiqada: server qayta yongan bo'lsa (boot o'zgargan) — oxirgi nusxani qaytaradi; baza o'zgargan bo'lsa — nusxa olib kanalga yuboradi."""
+    await asyncio.sleep(40)
+    last_dump = 0.0
+    while True:
+        try:
+            if RUMIYO_URL and TALK_SECRET:
+                info = await rm_call("GET", "/admin/dbinfo")
+                if info and info.get("boot"):
+                    boot = info["boot"]
+                    if boot != meta_get("rmdb_boot"):
+                        data = None
+                        try:
+                            with open(_rmdb_path(), "rb") as f:
+                                data = f.read()
+                        except OSError:
+                            fid, cid = meta_get("rmdb_fid"), get_backup_chat()
+                            if fid and cid:
+                                os.makedirs(BACKUP_DIR, exist_ok=True)
+                                await bot.download(fid, destination=_rmdb_path())
+                                with open(_rmdb_path(), "rb") as f:
+                                    data = f.read()
+                        if data:
+                            st, body = await _rm_raw("POST", "/admin/dbload", data=data)
+                            print("Rumiyo bazasi qaytarildi:", st, body[:80])
+                            if st != 200:
+                                raise RuntimeError("tiklanmadi")
+                        meta_set("rmdb_boot", boot)
+                        meta_set("rmdb_ch", "")
+                    elif str(info.get("changes")) != meta_get("rmdb_ch") and time.time() - last_dump >= RMDB_EVERY:
+                        st, body = await _rm_raw("GET", "/admin/dbdump")
+                        if st == 200 and body.startswith(b"SQLite format 3"):
+                            os.makedirs(BACKUP_DIR, exist_ok=True)
+                            with open(_rmdb_path() + ".tmp", "wb") as f:
+                                f.write(body)
+                            os.replace(_rmdb_path() + ".tmp", _rmdb_path())
+                            last_dump = time.time()
+                            meta_set("rmdb_ch", str(info.get("changes")))
+                            cid = get_backup_chat()
+                            if cid:
+                                now_l = datetime.now(TZ)
+                                msg = await bot.send_document(cid, BufferedInputFile(body, filename="rumiyo-sayt.db"), disable_notification=True,
+                                                              caption=f"🗣 Rumiyo sayti bazasi · {now_l:%Y-%m-%d %H:%M} · {info.get('rows', 0)} yozuv")
+                                prev, prev_day, today = meta_get("rmdb_msg"), meta_get("rmdb_day"), now_l.strftime("%Y-%m-%d")
+                                if prev and prev_day == today:      # kunda bitta nusxa qoladi
+                                    try:
+                                        await bot.delete_message(cid, int(prev))
+                                    except Exception:
+                                        pass
+                                meta_set("rmdb_msg", str(msg.message_id)); meta_set("rmdb_day", today)
+                                meta_set("rmdb_fid", msg.document.file_id)
+        except Exception as e:
+            print("Rumiyo bazasi nusxasi:", type(e).__name__, str(e)[:100])
+        await asyncio.sleep(60)
+
+
 async def startup_restore():
     """Bot yoqilganda baza bo'sh bo'lsa: kanal ma'lum bo'lsa tiklaydi, bo'lmasa adminga bir marta eslatadi."""
     if not db_is_empty():
@@ -5908,6 +5979,7 @@ async def main():
     asyncio.create_task(reminder())
     asyncio.create_task(daily_missed_loop())
     asyncio.create_task(daily_prepare_loop())
+    asyncio.create_task(rmdb_loop())
     asyncio.create_task(weekly_loop())
     asyncio.create_task(site_results_loop())
     asyncio.create_task(keys_pusher())
