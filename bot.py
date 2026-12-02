@@ -2338,6 +2338,18 @@ async def rm_import(m: Message):
     await m.answer(f"✅ {new} ta yangi gap qo'shildi. Jami: {rm_count()} ta.", reply_markup=kb_of([("⬅️ Orqaga", "adm:rm")]))
 
 
+def path_days(uid):
+    """Saytdagi Duolingo yo'li uchun: o'quvchining hozirgi darajasidagi darslarning kun raqamlari (tartib bilan)."""
+    try:
+        out = []
+        for x in lessons_of(current(uid)[0], ulang(uid)):
+            m = re.search(r"[?&]d=(\d+)", x[1] or "")
+            out.append(int(m.group(1)) if m else 0)
+        return out[:150]
+    except Exception:
+        return []
+
+
 def rm_link(uid, lesson, s, n, intro=False, go=False, post=False):
     """Dars testidan keyin: Rumiyo saytiga imzolangan 24 soatlik havola (kun raqami, mavzu, test natijasi ichida)."""
     import base64, hashlib, hmac
@@ -2348,7 +2360,7 @@ def rm_link(uid, lesson, s, n, intro=False, go=False, post=False):
                                                 "v": 1 if (is_paid(uid) or is_admin(uid) or SITE_ALL) else 0, "i": lesson[0], "x": lesson[1] or "",
                                                 "vp": 1 if is_paid(uid) else 0, "uh": UNLOCK_HOUR, "sk": streak(uid), "st": 1 if db.execute("SELECT 1 FROM ldays WHERE user_id=? AND day=?", (uid, datetime.now(TZ).strftime("%Y-%m-%d"))).fetchone() else 0,
                                                 **({"rc": "s"} if meta_get(f"rc{uid}") == "s" else {}),
-                                                "k": current(uid)[2],
+                                                "k": current(uid)[2], "pz": path_days(uid),
                                                 **({"f": 1} if db.execute("SELECT 1 FROM progress WHERE user_id=? AND lesson_id=?", (uid, lesson[0])).fetchone() else {}),
                                                 **({"h": 6} if post else {"h": 1, "p": int(PASS * 100)} if intro else {"h": 2} if go else {})},
                                                separators=(",", ":"), ensure_ascii=False).encode()).decode().rstrip("=")
