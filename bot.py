@@ -939,7 +939,22 @@ def streak(uid):
 
 def streak_line(uid):
     n = streak(uid)
+    if n == 1:
+        return "\n\n🔥 Olovingiz yondi! 1-kun. Ertaga ham kiring, olov kattalashadi."
     return f"\n\n🔥 {n} kun ketma-ket dars qildingiz, molodets! Ertaga ham kiring: olovingiz o'chmasin." if n >= 2 else ""
+
+
+def rm_text(uid, stage):
+    """Duolingo kabi: eslatmada olov holati. Bugun tugatmasa olov yonib ketadi (o'chadi)."""
+    if stage == 0:
+        n = streak(uid)
+        if n >= 1:
+            return (f"🔥 {n} kunlik olovingiz bugun o'chib qoladi!\n\n"
+                    f"Darsni tugatmasangiz, {n} kunlik mehnatingiz yonib ketadi. Hozir kiring: atigi 5 ta gap, 15 daqiqa.")
+        return "🔥 Olovingiz hali yonmadi!\n\nBugungi darsni tugating, 1-kun olovi yonadi. Atigi 5 ta gap, 15 daqiqa."
+    if stage == 1:
+        return "💔 Olovingiz o'chdi...\n\nKecha dars qilmadingiz. Lekin hali kech emas: bugun kiring va olovni qaytadan yoqing! 🔥"
+    return RM_TEXTS[stage]
 
 
 
@@ -5913,7 +5928,7 @@ async def reminder():
                         stage = max(nxt - 1, st)
                         ok = bool(stage in VOICE_STAGES and await send_voice_msg(uid, VOICE_STAGES[stage], kb, idle=idle))   # avval Rumiyoning ovozli xabari
                         if not ok:
-                            ok = await send_safe(lambda: bot.send_message(uid, RM_TEXTS[stage], reply_markup=kb))
+                            ok = await send_safe(lambda: bot.send_message(uid, rm_text(uid, stage), reply_markup=kb))
                         if not ok and not await _can_reach(uid):
                             meta_set(f"rm{uid}", f"{na}:{len(RM_HOURS)}")  # bloklagan: boshqa yozmaymiz
                     except Exception as e:
