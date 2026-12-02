@@ -2345,7 +2345,9 @@ def path_days(uid):
         for x in lessons_of(current(uid)[0], ulang(uid)):
             m = re.search(r"[?&]d=(\d+)", x[1] or "")
             out.append(int(m.group(1)) if m else 0)
-        return out[:150]
+        if out and all(out[i] == out[0] + i for i in range(len(out))):
+            return [out[0], -len(out)]          # ketma-ket kunlar: [boshlanish, -soni] (C1 da 300+ dars bo'lsa ham havola qisqa qoladi)
+        return out[:200]
     except Exception:
         return []
 
