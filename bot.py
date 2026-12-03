@@ -1184,12 +1184,12 @@ def current(uid):
 
 
 def lesson_kb(lesson, uid=None):
-    if uid and site_lessons(uid):  # VIP: bitta tugma. Hammasi Rumiyo saytida: salom, dars, test, suhbat
-        intro = intro_pending(uid)
-        if intro:
-            meta_set(intro_key(uid), "1")
-        return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
-            text="📖 Darsni ochish", web_app=WebAppInfo(url=rm_link(uid, lesson, 0, 0, intro=intro, go=not intro)))]])
+    if uid and site_lessons(uid):  # «Darsni ochish» to'g'ridan-to'g'ri darsning o'ziga ochiladi (Rumiyo sahifasi orqali emas: tezroq).
+        # Dars tugagach trener «Rumiyo bilan gaplashish» orqali suhbatga olib boradi (ret). Suhbatga odam o'zi kiradi.
+        from urllib.parse import quote
+        u = lesson[1] or ""
+        url = u + ("&" if "?" in u else "?") + f"l={lesson[0]}&ret=" + quote(rm_link(uid, lesson, 0, 0, go=True), safe="")
+        return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="📖 Darsni ochish", web_app=WebAppInfo(url=url))]])
     rows = [[InlineKeyboardButton(text="📖 Darsni ochish", web_app=WebAppInfo(url=lesson[1]))]]
     if lesson[2]:  # test linki bor: dars testdan o'tgandan keyin tugaydi
         rows.append([InlineKeyboardButton(text="📝 O'qidim, testga o'tish", callback_data=f"read:{lesson[0]}")])
