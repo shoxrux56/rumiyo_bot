@@ -43,6 +43,8 @@ def migrate():
     """Jadvallarni yaratadi / yangi ustunlarni qo'shadi (zaxiradan tiklangandan keyin ham chaqiriladi)."""
     tune_db()
     db.execute("CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT)")
+    db.execute("CREATE TABLE IF NOT EXISTS lad(id INTEGER PRIMARY KEY AUTOINCREMENT, u INTEGER, lang TEXT, ts INTEGER, rung INTEGER, top INTEGER DEFAULT -1, won INTEGER DEFAULT 0, done INTEGER DEFAULT 0)")
+    db.execute("CREATE TABLE IF NOT EXISTS lad_ans(run INTEGER, rung INTEGER, fid TEXT, ok INTEGER, words INTEGER, errors INTEGER, said TEXT, ts INTEGER)")
     db.execute("CREATE TABLE IF NOT EXISTS users(user_id INTEGER PRIMARY KEY, goal TEXT, level TEXT)")
     try:  # eski bazada level ustuni bo'lmasa qo'shiladi
         db.execute("ALTER TABLE users ADD COLUMN level TEXT")
@@ -1184,6 +1186,9 @@ def current(uid):
 
 
 def lesson_kb(lesson, uid=None):
+    if uid and ladder_due(uid):      # 2-dars boshida va har 30 kunda: avval 2 daqiqalik og'zaki zinapoya, keyin dars
+        return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🪜 Darsdan oldin: 2 daqiqalik og'zaki sinov", callback_data="lad:go")],
+                                                     [InlineKeyboardButton(text="⏭ Keyinroq", callback_data="lad:skip")]])
     if uid and site_lessons(uid):  # «Darsni ochish» to'g'ridan-to'g'ri darsning o'ziga ochiladi (Rumiyo sahifasi orqali emas: tezroq).
         # Dars tugagach trener «Rumiyo bilan gaplashish» orqali suhbatga olib boradi (ret). Suhbatga odam o'zi kiradi.
         from urllib.parse import quote
@@ -2144,6 +2149,39 @@ async def rm_sync(force=False):
     return bool(j and j.get("ok"))
 
 
+async def mem_sync():
+    """O'quvchilar xotirasi (ismi, eslatmalar, tanlangan ustoz, suhbat xatolari, kunlar) bot bazasida ham turadi.
+    Render qayta yonib bazasi bo'shasa (epoch o'zgaradi), bot hammasini serverga qaytarib yuboradi."""
+    db.execute("CREATE TABLE IF NOT EXISTS rmem(u INTEGER PRIMARY KEY, blob TEXT, ts INTEGER)")
+    j = await rm_call("GET", "/admin/mem", params={"after": int(meta_get("mem_last") or 0)})
+    if not j or "epoch" not in j:
+        return
+    ep, old = j["epoch"], meta_get("mem_epoch")
+    if old and old != ep:          # server bazasi yangidan yaratilgan: saqlangan xotirani qaytaramiz
+        rows = [r[0] for r in db.execute("SELECT blob FROM rmem")]
+        for i in range(0, len(rows), 150):
+            res = await rm_call("POST", "/admin/mem", json={"users": [json.loads(x) for x in rows[i:i + 150]]})
+            if not (res and res.get("ok")):
+                return             # keyingi safar qayta urinadi (epoch hali eski turibdi)
+        print("Rumiyo xotirasi serverga qaytarildi:", len(rows), "o'quvchi")
+        meta_set("mem_last", "0")
+        meta_set("mem_epoch", ep)
+        return
+    meta_set("mem_epoch", ep)
+    last = int(meta_get("mem_last") or 0)
+    for _ in range(20):
+        for b in j.get("users") or []:
+            db.execute("INSERT OR REPLACE INTO rmem(u, blob, ts) VALUES(?,?,?)", (int(b["u"]), json.dumps(b, ensure_ascii=False), int(b.get("ts") or 0)))
+            last = max(last, int(b.get("ts") or 0))
+        db.commit()
+        meta_set("mem_last", str(last))
+        if not j.get("more"):
+            break
+        j = await rm_call("GET", "/admin/mem", params={"after": last + 1})
+        if not j:
+            break
+
+
 async def rm_pusher():
     while True:
         try:
@@ -2151,6 +2189,10 @@ async def rm_pusher():
             await rm_push_keys()
         except Exception as e:
             print("rm_sync:", e)
+        try:
+            await mem_sync()
+        except Exception as e:
+            print("mem_sync:", type(e).__name__, e)
         await asyncio.sleep(45)         # sayt qayta ishga tushsa, kalit 45 soniyada qaytadi
 
 
@@ -2355,6 +2397,11 @@ def path_days(uid):
 def rm_link(uid, lesson, s, n, intro=False, go=False, post=False):
     """Dars testidan keyin: Rumiyo saytiga imzolangan 24 soatlik havola (kun raqami, mavzu, test natijasi ichida)."""
     import base64, hashlib, hmac
+    if not meta_get(f"fn{uid}"):
+        try:
+            asyncio.get_running_loop().create_task(first_name(uid))      # ism keyingi havolaga tayyor bo'ladi (Rumiyo ismini so'ramaydi)
+        except RuntimeError:
+            pass
     d = re.search(r"[?&]d=(\d+)", lesson[1] or "")
     topic = db.execute("SELECT topic FROM lessons WHERE id=?", (lesson[0],)).fetchone()
     body = base64.urlsafe_b64encode(json.dumps({"u": uid, "l": eff(user(uid)[1]), "e": int(time.time()) + 86400, "d": int(d.group(1)) if d else 0, "g": ulang(uid),
@@ -2362,7 +2409,7 @@ def rm_link(uid, lesson, s, n, intro=False, go=False, post=False):
                                                 "v": 1 if (is_paid(uid) or is_admin(uid) or SITE_ALL) else 0, "i": lesson[0], "x": lesson[1] or "",
                                                 "vp": 1 if is_paid(uid) else 0, "uh": UNLOCK_HOUR, "sk": streak(uid), "st": 1 if db.execute("SELECT 1 FROM ldays WHERE user_id=? AND day=?", (uid, datetime.now(TZ).strftime("%Y-%m-%d"))).fetchone() else 0,
                                                 **({"rc": "s"} if meta_get(f"rc{uid}") == "s" else {}),
-                                                "k": current(uid)[2], "pz": path_days(uid),
+                                                "k": current(uid)[2], "pz": path_days(uid), **({"nm": meta_get(f"fn{uid}")[:24]} if meta_get(f"fn{uid}") else {}),
                                                 **({"f": 1} if db.execute("SELECT 1 FROM progress WHERE user_id=? AND lesson_id=?", (uid, lesson[0])).fetchone() else {}),
                                                 **({"h": 6} if post else {"h": 1, "p": int(PASS * 100)} if intro else {"h": 2} if go else {})},
                                                separators=(",", ":"), ensure_ascii=False).encode()).decode().rstrip("=")
@@ -2421,6 +2468,201 @@ async def push_lesson(uid):
         await bot.send_message(uid, level_up_text(moved), parse_mode="HTML")
     if lesson:
         track_lmsg(uid, lesson[0], await bot.send_message(uid, f"📚 {lvl} · {n}-dars (jami {total} ta)", reply_markup=lesson_kb(lesson, uid)))
+
+
+# ---------------- og'zaki zinapoya: 2-dars boshida va har 30 kunda (o'sishni o'z qulog'i bilan eshitadi) ----------------
+LADDER_ON = os.getenv("LADDER", "1") != "0"
+LADDER = {
+    "ru": [("Как тебя зовут?", "Isming nima?"), ("Откуда ты?", "Qayerdansan?"), ("Чем ты занимаешься?", "Nima ish qilasan?"),
+           ("Что ты делал вчера?", "Kecha nima qilding?"), ("Что ты будешь делать завтра?", "Ertaga nima qilasan?"),
+           ("Расскажи о своей семье.", "Oilang haqida gapirib ber."), ("Какая твоя любимая еда и почему?", "Sevimli taoming qaysi va nega?"),
+           ("Опиши свой обычный день.", "Oddiy kuningni tasvirlab ber."), ("Что бы ты сделал, если бы выиграл миллион?", "Million yutib olsang nima qilarding?"),
+           ("Где лучше жить: в городе или в деревне? Почему?", "Qayerda yashash yaxshi: shahardami, qishloqdami? Nega?"),
+           ("Расскажи о трудной ситуации в твоей жизни.", "Hayotingdagi qiyin vaziyat haqida gapirib ber."),
+           ("Нужно ли учить иностранные языки? Докажи своё мнение.", "Chet tillarini o'rganish kerakmi? Fikringni isbotla.")],
+    "en": [("What is your name?", "Isming nima?"), ("Where are you from?", "Qayerdansan?"), ("What do you do?", "Nima ish qilasan?"),
+           ("What did you do yesterday?", "Kecha nima qilding?"), ("What will you do tomorrow?", "Ertaga nima qilasan?"),
+           ("Tell me about your family.", "Oilang haqida gapirib ber."), ("What is your favourite food and why?", "Sevimli taoming qaysi va nega?"),
+           ("Describe your usual day.", "Oddiy kuningni tasvirlab ber."), ("What would you do if you won a million?", "Million yutib olsang nima qilarding?"),
+           ("Is it better to live in a city or in a village? Why?", "Qayerda yashash yaxshi: shahardami, qishloqdami? Nega?"),
+           ("Tell me about a difficult situation in your life.", "Hayotingdagi qiyin vaziyat haqida gapirib ber."),
+           ("Should people learn foreign languages? Prove your opinion.", "Chet tillarini o'rganish kerakmi? Fikringni isbotla.")]}
+LAD_LVL = ["A0", "A0", "A1", "A1", "A1", "A2", "A2", "A2", "B1", "B1", "B1", "B2"]
+LAD_START = {"A0": 0, "A1": 0, "A2": 4, "B1": 7, "B2": 9, "C1": 9}
+
+
+def _today_s():
+    return datetime.now(TZ).strftime("%Y-%m-%d")
+
+
+def lad_open(uid):
+    return db.execute("SELECT id, lang, ts, rung, top, won FROM lad WHERE u=? AND done=0 ORDER BY id DESC LIMIT 1", (uid,)).fetchone()
+
+
+def ladder_due(uid):
+    """Zinapoya kerakmi: boshlangan bo'lsa davom; birinchisi 2-dars boshida; keyin har 30 kunda. «Keyinroq» bosilsa, ertagacha so'ramaydi."""
+    try:
+        if not LADDER_ON or meta_get(f"ladskip{uid}") == _today_s():
+            return False
+        if lad_open(uid):
+            return True
+        last = db.execute("SELECT ts FROM lad WHERE u=? AND lang=? AND done=1 ORDER BY id DESC LIMIT 1", (uid, ulang(uid))).fetchone()
+        if last:
+            return time.time() - last[0] >= 30 * 86400
+        return db.execute("SELECT COUNT(*) FROM progress WHERE user_id=?", (uid,)).fetchone()[0] >= 1
+    except Exception as e:
+        print("zinapoya:", type(e).__name__, e)
+        return False
+
+
+async def lad_ask(uid, first=False):
+    run = lad_open(uid)
+    if not run:
+        return
+    rid, lang, _, rung, _, _ = run
+    q, uz = LADDER[lang][rung]
+    head = ("🪜 <b>Og'zaki zinapoya</b>\n\nSavollarga <b>ovozli xabar</b> bilan %s javob bering. To'g'ri javob bersangiz, savol qiyinlashadi. "
+            "Bilmasangiz «🤷 Bilmayman»ni bosing, bu normal.\n30 kundan keyin yana shu sinovni qilamiz va farqni o'z qulog'ingiz bilan eshitasiz 🔥\n\n"
+            % ("ruscha" if lang != "en" else "inglizcha")) if first else ""
+    kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🤷 Bilmayman", callback_data="lad:idk")]])
+    await bot.send_message(uid, head + f"<b>{rung + 1}-zina</b>\n\n🗣 <b>{html.escape(q)}</b>\n<i>({html.escape(uz)})</i>\n\n🎙 Ovozli xabar yuboring 👇",
+                           parse_mode="HTML", reply_markup=kb)
+
+
+@dp.callback_query(F.data == "lad:skip")
+async def lad_skip(c: CallbackQuery):
+    uid = c.from_user.id
+    meta_set(f"ladskip{uid}", _today_s())
+    await c.answer("Yaxshi, keyingi safar 🙂")
+    try:
+        await c.message.edit_reply_markup(reply_markup=None)
+    except Exception:
+        pass
+    await push_lesson(uid)
+
+
+@dp.callback_query(F.data == "lad:go")
+async def lad_go(c: CallbackQuery):
+    uid = c.from_user.id
+    await c.answer()
+    try:
+        await c.message.edit_reply_markup(reply_markup=None)
+    except Exception:
+        pass
+    first = False
+    if not lad_open(uid):
+        db.execute("INSERT INTO lad(u, lang, ts, rung) VALUES(?,?,?,?)", (uid, ulang(uid) if ulang(uid) in LADDER else "ru", int(time.time()), LAD_START.get(eff(user(uid)[1]), 0)))
+        db.commit()
+        first = True
+    await lad_ask(uid, first)
+
+
+@dp.callback_query(F.data == "lad:idk")
+async def lad_idk(c: CallbackQuery):
+    uid = c.from_user.id
+    await c.answer()
+    try:
+        await c.message.edit_reply_markup(reply_markup=None)
+    except Exception:
+        pass
+    run = lad_open(uid)
+    if run:
+        db.execute("INSERT INTO lad_ans(run, rung, fid, ok, words, errors, said, ts) VALUES(?,?,?,?,?,?,?,?)", (run[0], run[3], None, 0, 0, 0, "", int(time.time())))
+        db.commit()
+        await lad_step(uid, run, False, None)
+
+
+def _lad_wait(m):
+    return bool(m.from_user) and lad_open(m.from_user.id) is not None
+
+
+@dp.message(F.voice, _lad_wait)
+async def lad_voice(m: Message):
+    uid = m.from_user.id
+    run = lad_open(uid)
+    rid, lang, _, rung, _, _ = run
+    note = await m.answer("🎧 Eshityapman…")
+    res = None
+    try:
+        import base64
+        buf = await bot.download(m.voice)
+        res = await rm_call("POST", "/admin/ladder", json={"q": LADDER[lang][rung][0], "lang": lang, "audio": base64.b64encode(buf.read()).decode(), "mime": "audio/ogg"})
+    except Exception as e:
+        print("zinapoya ovoz:", type(e).__name__, e)
+    try:
+        await note.delete()
+    except Exception:
+        pass
+    if not res or not res.get("ok"):
+        return await m.answer("😕 Ovozni hozir tekshira olmadim. Bir daqiqadan keyin shu savolga qayta ovoz yuboring.")
+    ok = bool(res.get("pass")) and not res.get("idk")
+    db.execute("INSERT INTO lad_ans(run, rung, fid, ok, words, errors, said, ts) VALUES(?,?,?,?,?,?,?,?)",
+               (rid, rung, m.voice.file_id, int(ok), int(res.get("words") or 0), int(res.get("errors") or 0), res.get("said") or "", int(time.time())))
+    db.commit()
+    await lad_step(uid, lad_open(uid), ok, res)
+
+
+async def lad_step(uid, run, ok, res):
+    rid, lang, _, rung, top, won = run
+    tip = ((res or {}).get("tip") or "").strip()
+    if ok:
+        if rung + 1 >= len(LADDER[lang]):
+            db.execute("UPDATE lad SET top=?, won=1 WHERE id=?", (rung, rid)); db.commit()
+            return await lad_finish(uid, rid)
+        db.execute("UPDATE lad SET top=?, won=1, rung=? WHERE id=?", (rung, rung + 1, rid)); db.commit()
+        await bot.send_message(uid, "✅ To'g'ri! " + (tip + " " if tip else "") + "Keyingi savol qiyinroq 👇")
+        return await lad_ask(uid)
+    if not won and rung > 0:      # birinchi savolning o'zi qiyin keldi: bitta zina pastga (odam «hech narsa bilmayman» deb sinmasin)
+        db.execute("UPDATE lad SET rung=? WHERE id=?", (rung - 1, rid)); db.commit()
+        await bot.send_message(uid, "Hechqisi yo'q 🙂 Osonroq savol 👇")
+        return await lad_ask(uid)
+    if tip and res:
+        await bot.send_message(uid, "💡 " + tip)
+    await lad_finish(uid, rid)
+
+
+def _zina(top):
+    return f"{top + 1}-zina ({LAD_LVL[top]})" if top >= 0 else "0-zina"
+
+
+def _best(rid):
+    return db.execute("SELECT fid, rung FROM lad_ans WHERE run=? AND fid IS NOT NULL ORDER BY ok DESC, rung DESC, ts DESC LIMIT 1", (rid,)).fetchone()
+
+
+async def lad_finish(uid, rid):
+    db.execute("UPDATE lad SET done=1 WHERE id=?", (rid,)); db.commit()
+    _, lang, ts, _, top, _ = db.execute("SELECT id, lang, ts, rung, top, won FROM lad WHERE id=?", (rid,)).fetchone()
+    words = db.execute("SELECT COALESCE(SUM(words),0) FROM lad_ans WHERE run=? AND ok=1", (rid,)).fetchone()[0]
+    base = db.execute("SELECT id, ts, top FROM lad WHERE u=? AND lang=? AND done=1 AND id<? ORDER BY id LIMIT 1", (uid, lang, rid)).fetchone()
+    if not base:
+        await bot.send_message(uid, f"🪜 Natija: <b>{_zina(top)}</b>\n\nOvozingiz saqlandi 🎙 30 kundan keyin xuddi shu sinovni qilamiz va qanchalik o'sganingizni "
+                                    "o'z qulog'ingiz bilan eshitasiz 🔥\n\nEndi darsga 👇", parse_mode="HTML")
+        return await push_lesson(uid)
+    bid, bts, btop = base
+    days = max(1, (ts - bts) // 86400)
+    bwords = db.execute("SELECT COALESCE(SUM(words),0) FROM lad_ans WHERE run=? AND ok=1", (bid,)).fetchone()[0]
+    d = top - btop
+    head = (f"🪜 <b>{days} kun oldin:</b> {_zina(btop)}\n🪜 <b>Bugun:</b> {_zina(top)}\n\n" +
+            (f"🔥 <b>{d} zina ko'tarildingiz!</b>" if d > 0 else "💪 Shu zinada turibsiz: keyingi oyda albatta ko'tarilamiz!" if d == 0 else "🙂 Bugun biroz qiyin bo'ldi, bu normal. Darslarni davom ettiramiz!") +
+            (f"\n🗣 Gapirgan so'zlaringiz: {bwords} → {words}" if words or bwords else ""))
+    await bot.send_message(uid, head, parse_mode="HTML")
+    for r_id, cap in ((bid, f"🎙 {days} kun oldin"), (rid, "🎙 Bugun")):
+        b = _best(r_id)
+        if b:
+            try:
+                await bot.send_voice(uid, b[0], caption=cap)
+            except Exception as e:
+                print("zinapoya ovozi:", type(e).__name__)
+    try:
+        from urllib.parse import quote
+        link = await ref_link(uid)
+        txt = (f"Men {days} kunda {_zina(btop)}dan {_zina(top)}ga chiqdim! 🔥 Rus va ingliz tilini shu bot bilan o'rganyapman:" if d > 0
+               else "Rus va ingliz tilini shu bot bilan o'rganyapman, siz ham sinab ko'ring:")
+        kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="📤 Do'stlarga ulashish", url="https://t.me/share/url?url=" + quote(link, safe="") + "&text=" + quote(txt, safe=""))]])
+        await bot.send_message(uid, "Natijangizni do'stlaringizga ko'rsatmoqchimisiz? (ixtiyoriy, ovozingiz yuborilmaydi)", reply_markup=kb)
+    except Exception as e:
+        print("zinapoya ulashish:", type(e).__name__)
+    await push_lesson(uid)
 
 
 # ---------------- to'lov: chek skrinshoti -> admin tasdiqlaydi ----------------
