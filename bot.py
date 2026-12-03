@@ -1187,14 +1187,9 @@ def current(uid):
 
 def lesson_kb(lesson, uid=None):
     if uid and ladder_due(uid):      # 2-dars boshida va har 30 kunda: avval 2 daqiqalik og'zaki zinapoya, keyin dars
-        return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🪜 Darsdan oldin: 2 daqiqalik og'zaki sinov", callback_data="lad:go")],
-                                                     [InlineKeyboardButton(text="⏭ Keyinroq", callback_data="lad:skip")]])
-    if uid and site_lessons(uid):  # «Darsni ochish» to'g'ridan-to'g'ri darsning o'ziga ochiladi (Rumiyo sahifasi orqali emas: tezroq).
-        # Dars tugagach trener «Rumiyo bilan gaplashish» orqali suhbatga olib boradi (ret). Suhbatga odam o'zi kiradi.
-        from urllib.parse import quote
-        u = lesson[1] or ""
-        url = u + ("&" if "?" in u else "?") + f"l={lesson[0]}&ret=" + quote(rm_link(uid, lesson, 0, 0, go=True), safe="")
-        return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="📖 Darsni ochish", web_app=WebAppInfo(url=url))]])
+        return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🪜 Darsdan oldin: 2 daqiqalik og'zaki sinov", callback_data="lad:go")]])
+    if uid and site_lessons(uid):  # «Darsni ochish»: dars DARROV ochiladi (Rumiyo sayti ustida), Rumiyo esa orqada yuklanadi va dars tugashi bilan chiqadi
+        return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="📖 Darsni ochish", web_app=WebAppInfo(url=rm_link(uid, lesson, 0, 0, go=True)))]])
     rows = [[InlineKeyboardButton(text="📖 Darsni ochish", web_app=WebAppInfo(url=lesson[1]))]]
     if lesson[2]:  # test linki bor: dars testdan o'tgandan keyin tugaydi
         rows.append([InlineKeyboardButton(text="📝 O'qidim, testga o'tish", callback_data=f"read:{lesson[0]}")])
@@ -2502,7 +2497,7 @@ def lad_open(uid):
 def ladder_due(uid):
     """Zinapoya kerakmi: boshlangan bo'lsa davom; birinchisi 2-dars boshida; keyin har 30 kunda. «Keyinroq» bosilsa, ertagacha so'ramaydi."""
     try:
-        if not LADDER_ON or meta_get(f"ladskip{uid}") == _today_s():
+        if not LADDER_ON:
             return False
         if lad_open(uid):
             return True
