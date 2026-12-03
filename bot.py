@@ -3831,18 +3831,32 @@ async def daily_prepare_loop():
         await asyncio.sleep(600)
 
 
+def fix_open_since():
+    """XATO TUZATISH: darsi ochiq, lekin next_at=0 bo'lgan o'quvchilar (daraja testidan keyin hali bitta ham dars tugatmaganlar,
+    darajasi oshganlar, tilni almashtirganlar, nolga qaytarilganlar) hech qanday eslatma olmas edi: barcha eslatmalar next_at>0 ni talab qiladi.
+    Endi ular uchun «dars shu paytdan beri ochiq» vaqti yoziladi va ular ham ertalabki ovozli/oddiy eslatmalarni oladi."""
+    try:
+        n = db.execute("UPDATE users SET next_at=?, notified=1 WHERE level IS NOT NULL AND COALESCE(next_at, 0)=0", (now(),)).rowcount
+        if n:
+            db.commit()
+            print("eslatma: ochiq darsi bor", n, "ta o'quvchi ro'yxatga qo'shildi")
+    except Exception as e:
+        print("fix_open_since:", e)
+
+
 async def daily_missed_loop():
-    """Har kuni soat UNLOCK_HOUR da: darsi ochiq-u, tugatmagan (1 soatdan 7 kungacha) hammaga shirin ovozli «nega tugatmadingiz?» + tugma."""
+    """Har kuni soat UNLOCK_HOUR da: darsi ochiq-u, tugatmagan (1 soatdan 30 kungacha) hammaga shirin ovozli «nega tugatmadingiz?» + tugma."""
     await asyncio.sleep(90)
     while True:
         try:
             dt = datetime.now(TZ)
             day = dt.strftime("%Y-%m-%d")
+            fix_open_since()
             if DAILY_VOICE and RUMIYO_URL and TALK_SECRET and UNLOCK_HOUR <= dt.hour < 21 and meta_get("dmiss_day") != day:
                 meta_set("dmiss_day", day)
                 t = now()
                 rows = db.execute("SELECT user_id FROM users WHERE level IS NOT NULL AND notified=1 AND next_at>0 AND next_at<=? AND next_at>=?",
-                                  (t - 3600, t - 7 * 86400)).fetchall()
+                                  (t - 3600, t - 30 * 86400)).fetchall()      # 30 kungacha kirmaganlarga ham (avval 7 kun edi)
                 kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="📖 Darsga kirish", callback_data="rmgo")]])
                 for (uid,) in rows:
                     try:
@@ -5925,6 +5939,7 @@ async def cmd_voice_add(m: Message):
 async def reminder():
     while True:
         try:
+            fix_open_since()
             t = now()
             if 9 <= datetime.fromtimestamp(t, TZ).hour < 21:  # kechasi bezovta qilmaymiz
                 rows = db.execute("SELECT user_id, next_at FROM users WHERE next_at>0 AND next_at<=? AND notified=1", (t,)).fetchall()
