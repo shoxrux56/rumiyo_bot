@@ -3748,11 +3748,54 @@ async def send_safe(coro_fn, tries=3):
 DAILY_VOICE = os.getenv("DAILY_VOICE") != "0"      # soat UNLOCK_HOUR da: «dars ochildi, kutamiz» / «nega tugatmadingiz?» ovozi + tugma
 DAILY_FALLBACK = {"daily_open": "Voy, darsimiz boshlandi! Men allaqachon tayyorman, choyimni ham damlab qo'ydim. Tezroq kiring, biz sizni kutamiz!",
                   "daily_missed": "Hmm, kechagi darsni tugatmay ketibsiz-ku! Men esa kutib o'tiribman, xafa bo'lib qoldim. Kiring, ikki daqiqa bo'lsa ham mayli, biz sizni kutyapmiz!",
-                  # vaziyati bir xil odamlarga bir xil ovoz (kuniga bir marta yaratiladi, hammaga Telegram file_id bilan ketadi)
-                  "seg_fire": "Alo, alo! Shoshilinch xabar! Olovingiz lov-lov yonib turibdi, lekin bugun dars qilmasangiz o'chib qoladi! Men suv sepmayman, siz esa o'tin tashlang, ya'ni darsga kiring! Kutyapman!",
-                  "seg_burned": "Voy-voy, olovimiz o'chib qolibdi-ku! Hechqisi yo'q, men gugurtni topib qo'ydim. Faqat siz kerakmisiz: bugun bitta dars qilsangiz, olov yana lov-lov yonadi!",
-                  "seg_away": "Ha, qochoqqina! Necha kundan beri ko'rinmaysiz, men esa derazadan qarab o'tiribman. Gaplarimiz esdan chiqib ketmasin, bugun bitta qisqa darsga kiring, keyin bir maza qilib gaplashamiz!",
-                  "seg_new": "Salom! Men Rumiyoman. Testni topshirdingiz-u, birinchi darsimizni hali boshlamadik-ku! Men choyni ham damlab qo'ydim, faqat siz yetishmayapsiz. Kiring, birinchi qadamni birga tashlaymiz!"}
+                  }
+# Vaziyat guruhlari: har guruhga KUNIGA BOSHQA gap (bir hafta ichida takrorlanmaydi), bir guruhdagilarga o'sha kuni bir xil ovoz.
+# "hi-hi", "ha-ha" — Rumiyo shu joyda rostdan kuladi.
+SEG_LINES = {
+    "seg_fire": [
+        "Alo, alo! Shoshilinch xabar! Olovingiz lov-lov yonib turibdi, lekin bugun dars qilmasangiz o'chib qoladi! Men suv sepmayman, siz esa o'tin tashlang, ya'ni darsga kiring! Hi-hi!",
+        "Voy, olovingiz menga shikoyat qildi: «Egam meni unutib qo'ydi» deyapti! Hi-hi! Kirib bitta dars qiling, olov ham, men ham xursand bo'lamiz!",
+        "Bilasizmi, olovingiz bugun sovqotyapti! Ha-ha! Uni isitishning yagona yo'li bor: o'n besh daqiqalik dars. Kutyapman!",
+        "Diqqat, diqqat! Olov o'chirish brigadasi yo'lga chiqdi! Hi-hi! Ulardan oldin ulgurib, darsni qilib qo'ying, olovingiz saqlanib qoladi!",
+        "Men olovingizga qarab o'tiribman, u menga ko'z qisyapti: «Bugun ham keladimi?» deydi. Ha-ha! Keling, uni xafa qilmaylik!",
+        "Olovingiz shunaqangi chiroyli yonyapti-ki, o'chib qolsa yig'lab yuboraman! Hi-hi! Bugungi darsga kiring, iltimos!",
+        "Ertalabdan beri olovingizni qo'riqlayapman, qo'lim charchadi! Ha-ha! Endi navbat sizda: bitta dars, va olov yana bir kunga uzayadi!"],
+    "seg_burned": [
+        "Voy-voy, olovimiz o'chib qolibdi-ku! Hechqisi yo'q, men gugurtni topib qo'ydim. Hi-hi! Bugun bitta dars qilsangiz, olov yana lov-lov yonadi!",
+        "Olovingiz o'chibdi, men esa uning tutunini hidlab o'tiribman. Ha-ha! Lekin hammasi qaytadan boshlanadi, bugun kiring!",
+        "Hmm, kimdir kecha darsga kelmabdi! Hi-hi! Mayli, kechiraman, faqat bugun albatta keling, olovni birga yoqamiz!",
+        "Olovsiz uy sovuq bo'lib qoldi-ku! Ha-ha! Kiring, bitta dars bilan yana isitib olamiz!",
+        "Men xafa emasman, faqat ozgina yig'ladim! Hi-hi! Hazil, hazil. Bugun kiring, yangi olov yoqamiz!",
+        "Olov o'chdi, lekin men sizga ishonaman! Ha-ha! Chempionlar ham yiqiladi, muhimi qaytib turish. Darsga kiring!",
+        "Gugurt menda, o'tin menda, faqat siz yo'qsiz! Hi-hi! Kiring, birga yoqamiz olovni!"],
+    "seg_away": [
+        "Ha, qochoqqina! Necha kundan beri ko'rinmaysiz, men esa derazadan qarab o'tiribman. Hi-hi! Bugun bitta qisqa darsga kiring, keyin bir maza qilib gaplashamiz!",
+        "Sizni shunaqangi sog'indim-ki, rasmingizga qarab gaplashib o'tiribman! Ha-ha! Kiring, haqiqiy suhbat qilaylik!",
+        "Qayerdasiz? Qidiruv e'lon qilmoqchi edim! Hi-hi! Bitta dars qiling, men tinchlanaman!",
+        "Bilasizmi, gaplarimiz esdan chiqib, qochib ketmoqchi bo'lyapti! Ha-ha! Ularni ushlab qolish uchun bugun kiring!",
+        "Men choyni uch marta isitdim, siz baribir kelmadingiz! Hi-hi! Bugun to'rtinchisini isitaman, albatta keling!",
+        "Sizsiz darslar zerikarli bo'lib qoldi, hatto ruscha so'zlar ham uxlab qoldi! Ha-ha! Kiring, ularni uyg'otamiz!",
+        "Men xafa emasman, faqat sizni kutyapman, juda-juda kutyapman! Hi-hi! Bugun bitta qisqa dars, xo'pmi?"],
+    "seg_new": [
+        "Salom! Men Rumiyoman. Testni topshirdingiz-u, birinchi darsimizni hali boshlamadik-ku! Hi-hi! Choyni damlab qo'ydim, faqat siz yetishmayapsiz!",
+        "Birinchi dars eshik oldida turibdi, kim ochadi deb kutyapti! Ha-ha! Siz ochasiz albatta, kiring!",
+        "Hamma narsa tayyor: darslar, men, hatto hazillarim ham! Hi-hi! Faqat sizning birinchi qadamingiz kerak!",
+        "Bilasizmi, eng qiyin dars birinchisi, keyin hammasi oson! Ha-ha! Kiring, birga boshlaymiz!",
+        "Men sizga yangi so'zlarni o'rgatishni juda-juda xohlayapman! Hi-hi! Birinchi darsga kiring, besh daqiqada do'st bo'lib olamiz!",
+        "Ruscha so'zlar sizni kutib, navbatga turib olishdi! Ha-ha! Kiring, birinchisi bilan tanishtiraman!",
+        "Bugun boshlasangiz, bir oydan keyin o'zingizga hayron qolasiz! Hi-hi! Birinchi dars sizni kutyapti!"],
+}
+
+
+def daily_text(kind, day):
+    """Bugungi gap: guruh ichida hammaga bir xil, kundan-kunga almashadi (bir hafta takrorlanmaydi)."""
+    pool = SEG_LINES.get(kind)
+    if not pool:
+        return DAILY_FALLBACK[kind]
+    n = datetime.strptime(day, "%Y-%m-%d").date().toordinal()
+    return pool[(n + list(SEG_LINES).index(kind) * 3) % len(pool)]
+
+
 SEG_KINDS = ("seg_fire", "seg_burned", "seg_away", "seg_new")
 _DCLIP = {}      # kind -> (kun, telegram file_id): ovoz kuniga bir marta yaratiladi, hammaga shu yuboriladi
 _DFAIL = {}      # kind -> keyingi urinish vaqti (server ishlamasa har odam uchun qayta urinmaymiz)
@@ -3775,7 +3818,8 @@ async def send_daily_voice(uid, kind, kb, lid=None, caption=None):
     if not audio:
         if time.time() < _DFAIL.get(kind, 0):
             return False
-        audio = await rm_audio(DAILY_FALLBACK[kind], persona="sweet", ctx={"uid": 0, "kind": kind, "idle_hours": 0})
+        audio = await rm_audio(daily_text(kind, day), persona="sweet",
+                               ctx=None if kind in SEG_LINES else {"uid": 0, "kind": kind, "idle_hours": 0})
     if not audio:
         _DFAIL[kind] = time.time() + 1800
         return False
@@ -3821,7 +3865,8 @@ async def daily_prepare_loop():
                 for kind in ("daily_open",) + SEG_KINDS:
                     if _dpre_get(kind, day):
                         continue
-                    audio = await rm_audio(DAILY_FALLBACK[kind], persona="sweet", ctx={"uid": 0, "kind": kind, "idle_hours": 0})
+                    audio = await rm_audio(daily_text(kind, day), persona="sweet",
+                                           ctx=None if kind in SEG_LINES else {"uid": 0, "kind": kind, "idle_hours": 0})
                     if audio:
                         with open(_dpre_path(kind, day), "wb") as f:
                             f.write(audio)
