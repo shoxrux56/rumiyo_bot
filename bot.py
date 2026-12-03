@@ -3955,8 +3955,8 @@ async def daily_missed_loop():
             dt = datetime.now(TZ)
             day = dt.strftime("%Y-%m-%d")
             fix_open_since()
-            if UNLOCK_HOUR <= dt.hour < 21 and meta_get("dmiss_day") != day:
-                meta_set("dmiss_day", day)
+            if UNLOCK_HOUR <= dt.hour < 21 and meta_get("bc_day") != day:     # yangi kalit: yangilangan kuni ham bir marta ishlaydi
+                meta_set("bc_day", day)
                 await asyncio.sleep(120)        # avval «dars ochildi» xabarlari ketsin (notifier), keyin qolganlarga
                 await broadcast_reminders()
         except Exception as e:
