@@ -2162,7 +2162,6 @@ def rm_view():
             "uslubini olib, aralashtirib, o'zidan ham qo'shib gapiradi. Qancha ko'p qo'shsangiz, shuncha chechan bo'ladi.\n\n"
             "Gaplar botning bazasida saqlanadi, zaxira kanaliga ham ketadi, server o'chib yonsa bot o'zi qayta yuboradi.",
             kb_of([("➕ Gap qo'shish", "adm:rmadd")], [("🏷 Laqablar", "adm:rms:#laqab"), ("📜 Qoida yozish", "adm:rms:#qoida")],
-                  [("😤 Jahl gaplari (koyish)", "adm:rms:#jahl")],
                   [("😊 Iliq Rumiyo gaplari", "adm:rms:#iliq"), ("😤 Qattiq Rumiyo gaplari", "adm:rms:#qattiq")],
                   [("📋 Gaplar ro'yxati", "adm:rmlist:0")],
                   [("🔍 Tekshirish (nega ishlamayapti)", "adm:rmtest")],
