@@ -1051,8 +1051,11 @@ async def placement_cb(c: CallbackQuery):
         db.execute("INSERT OR IGNORE INTO progress(user_id, lesson_id, skipped) VALUES(?, ?, 1)", (uid, lid))
     meta_set(f"pl{uid}", f"{int(a)}{int(cnt)}")
     db.commit()
-    start = f"{skip + 1}-darsdan" + (" (alifbo)" if skip == 0 else " (sanash)" if skip == 1 else "")
-    await edit(c, f"✅ Tushunarli! Siz A0 ning {start} boshlaysiz.", None)
+    if skip >= len(a0):
+        await edit(c, "✅ Tushunarli! Alifbo va sanashni bilasiz: A1 ning 1-darsidan boshlaysiz.", None)
+    else:
+        start = f"{skip + 1}-darsdan" + (" (alifbo)" if skip == 0 else " (sanash)" if skip == 1 else "")
+        await edit(c, f"✅ Tushunarli! Siz A0 ning {start} boshlaysiz, keyin A1 ga o'tasiz.", None)
     await c.answer()
     await show_lesson(c.message, uid)
 
@@ -1171,9 +1174,15 @@ def wait_kb(uid):
     return InlineKeyboardMarkup(inline_keyboard=rows) if rows else None
 
 
+A0_FULL = os.getenv("A0_FULL", "0") == "1"      # 1 = rus A0 ning hamma darslari; 0 = faqat alifbo va sanash, keyin darhol A1
+
+
 def lessons_of(level, lang="ru"):
-    return db.execute("SELECT id, url, test_url FROM lessons WHERE level=? AND COALESCE(lang,'ru')=? ORDER BY COALESCE(ord, 1e9 + id), id",
+    rows = db.execute("SELECT id, url, test_url FROM lessons WHERE level=? AND COALESCE(lang,'ru')=? ORDER BY COALESCE(ord, 1e9 + id), id",
                       (level, lang)).fetchall()
+    if level == "A0" and (lang or "ru") == "ru" and not A0_FULL:
+        rows = rows[:INTRO_LESSONS]     # rus A0: faqat alifbo va sanash; olmosh, salomlashish va h.k. A1 darslarida bor
+    return rows
 
 
 def eff(level):  # o'quvchi o'z darajasidan boshlaydi (A0 ham alohida daraja)
