@@ -989,6 +989,11 @@ def finish_lesson(uid, lid):
     db.execute("INSERT OR IGNORE INTO progress(user_id, lesson_id) VALUES(?, ?)", (uid, lid))
     db.execute("INSERT OR IGNORE INTO ldays(user_id, day) VALUES(?, ?)", (uid, datetime.now(TZ).strftime("%Y-%m-%d")))
     try:
+        _lc = f"lc{ulang(uid)}{uid}"          # haqiqatan o'tilgan darslar soni (daraja testida «o'tkazib yuborilgan» darslar hisobga kirmaydi)
+        meta_set(_lc, str(int(meta_get(_lc) or 0) + 1))
+    except Exception:
+        pass
+    try:
         asyncio.get_running_loop().create_task(strip_lesson_buttons(uid, lid))
     except RuntimeError:
         pass
@@ -2522,7 +2527,7 @@ def ladder_due(uid):
         last = db.execute("SELECT ts FROM lad WHERE u=? AND lang=? AND done=1 ORDER BY id DESC LIMIT 1", (uid, ulang(uid))).fetchone()
         if last:
             return time.time() - last[0] >= 30 * 86400
-        return db.execute("SELECT COUNT(*) FROM progress WHERE user_id=?", (uid,)).fetchone()[0] >= 1
+        return int(meta_get(f"lc{ulang(uid)}{uid}") or 0) >= 1      # birinchisi: shu tilda 1 ta darsni O'ZI tugatgandan keyin (yangi odamga birinchi darsdan oldin emas)
     except Exception as e:
         print("zinapoya:", type(e).__name__, e)
         return False
@@ -2854,9 +2859,80 @@ async def reg_user(handler, event, data):
             db.execute("INSERT OR IGNORE INTO users(user_id) VALUES(?)", (u.id,))
             db.commit()
             seen_users.add(u.id)
+            if not meta_get(f"fs{u.id}"):
+                meta_set(f"fs{u.id}", str(int(time.time())))          # birinchi kirgan vaqti (/kim uchun)
+            if u.first_name and not meta_get(f"fn{u.id}"):
+                meta_set(f"fn{u.id}", u.first_name[:32])
         except sqlite3.Error as e:
             print("ro'yxatga olinmadi:", e)
+    if u and not u.is_bot:
+        _d = datetime.now(TZ).strftime("%Y-%m-%d %H")
+        if LAST_SEEN.get(u.id) != _d:          # soatiga bir marta yoziladi (disk band bo'lmaydi)
+            LAST_SEEN[u.id] = _d
+            try:
+                meta_set(f"ls{u.id}", str(int(time.time())))
+            except Exception:
+                pass
     return await handler(event, data)
+
+
+LAST_SEEN = {}
+
+
+def _ago(ts):
+    if not ts:
+        return "—"
+    d = int(time.time()) - int(ts)
+    return f"{d // 60} daq oldin" if d < 3600 else f"{d // 3600} soat oldin" if d < 86400 else f"{d // 86400} kun oldin"
+
+
+@dp.message(Command("kim"))
+async def cmd_kim(m: Message):
+    """Admin: o'quvchilar nima qilyapti. /kim — oxirgi kirganlar; /kim 123456 — bitta odamning botda va Rumiyo saytida qilganlari."""
+    if not is_admin(m.from_user.id):
+        return
+    arg = (m.text or "").split(maxsplit=1)[1].strip() if len((m.text or "").split()) > 1 else ""
+    if not arg.isdigit():
+        rows = [(int(k[2:]), int(v)) for k, v in db.execute("SELECT k, v FROM meta WHERE k LIKE 'ls%'") if k[2:].isdigit() and v.isdigit()]
+        rows = [r for r in sorted(rows, key=lambda x: -x[1]) if not is_admin(r[0])][:20]
+        if not rows:
+            return await m.answer("Hali hech kim yo'q (yangi bot.py yuklangandan keyin yozila boshlaydi).")
+        out = ["👥 Oxirgi kirganlar (batafsil: /kim ID):\n"]
+        for u, ts in rows:
+            us = user(u)
+            out.append(f"• <code>{u}</code> {html.escape(meta_get(f'fn{u}') or '?')} · {us[1] or '—'} · {(ulang(u) or 'ru').upper()} · "
+                       f"dars: {int(meta_get(f'lcru{u}') or 0) + int(meta_get(f'lcen{u}') or 0)} · {_ago(ts)}")
+        return await m.answer("\n".join(out), parse_mode="HTML")
+    u = int(arg)
+    us = user(u)
+    lv, ls, no, tot, _ = current(u) if us[1] else ("—", None, 0, 0, None)
+    days = [r[0] for r in db.execute("SELECT day FROM ldays WHERE user_id=? ORDER BY day DESC LIMIT 7", (u,))]
+    lad = db.execute("SELECT ts, top, done FROM lad WHERE u=? ORDER BY id", (u,)).fetchall() if db.execute("SELECT name FROM sqlite_master WHERE name='lad'").fetchone() else []
+    t = [f"👤 <b>{html.escape(meta_get(f'fn{u}') or '?')}</b> <code>{u}</code>",
+         f"Birinchi kirgan: {_ago(meta_get(f'fs{u}'))} · oxirgi: {_ago(meta_get(f'ls{u}'))}",
+         f"Til: {(ulang(u) or 'ru').upper()} · maqsad: {us[0] or '—'} · daraja: {us[1] or '— (test qilmagan)'}",
+         f"Hozirgi dars: {lv} · {no}/{tot}" + (" (keyingisi kutilmoqda)" if wait_until(u) else ""),
+         f"O'zi tugatgan darslar: RU {int(meta_get(f'lcru{u}') or 0)} · EN {int(meta_get(f'lcen{u}') or 0)}",
+         f"Dars kunlari: {', '.join(d[5:] for d in days) or '—'}",
+         f"VIP: {'ha' if is_paid(u) else 'yo‘q'}",
+         f"Zinapoya: " + (", ".join(f"{(r[1] + 1) if r[1] >= 0 else 0}-zina{'' if r[2] else ' (tugamagan)'}" for r in lad) or "—")]
+    j = await rm_call("GET", "/admin/user", params={"uid": u}) if RUMIYO_URL and TALK_SECRET else None
+    if j and j.get("ok"):
+        t.append("\n🗣 <b>Rumiyo sayti:</b>")
+        t.append("Suhbat: " + (", ".join(f"{d[5:]} {s // 60}:{s % 60:02d}" for d, s in j.get("talk") or []) or "hali gaplashmagan"))
+        t.append("Saytdagi darslar: " + (", ".join(f"{s}/{n}" for _, s, n, _ in j.get("lessons") or []) or "—"))
+        if j.get("place"):
+            t.append("Daraja testi: " + ", ".join(p[0] for p in j["place"]))
+        if j.get("pick"):
+            t.append("Ustoz: " + ", ".join(f"{p[0]}/{p[1]}" for p in j["pick"]))
+        t.append(f"Bu hafta XP: {j.get('xp', 0)}" + (f" · reytingdagi nik: {html.escape(j['name'][1])}" if j.get("name") and j["name"][1] else ""))
+        if j.get("mb"):
+            t.append("Suhbatdagi xatolari: " + "; ".join(html.escape(x[0]) for x in j["mb"][:5]))
+        if j.get("notes"):
+            t.append("Rumiyo eslatmasi: <i>" + html.escape(j["notes"][:350]) + "</i>")
+    elif RUMIYO_URL:
+        t.append("\n🗣 Rumiyo sayti: ma'lumot olinmadi (server uxlayapti yoki eski kodda).")
+    await m.answer("\n".join(t), parse_mode="HTML")
 
 
 async def private_only(handler, event, data):
@@ -6338,6 +6414,11 @@ async def reminder_go(c: CallbackQuery):
 async def fallback_text(m: Message):
     """Boshqa hech narsaga to'g'ri kelmagan xabar: jim turmaymiz, odam "bot qotdi" deb o'ylamasin."""
     uid = m.from_user.id
+    t = (m.text or "").lower()
+    if user(uid)[1] and re.search(r"pul|narx|necha pul|bepul|tekin|to'lov|tolov|obuna|vip|сколько|цена|платн", t):
+        return await m.answer("💬 Bot bepul: har kuni 1 ta dars va Rumiyo bilan qisqa suhbat.\n" + (pay_text(uid) if PAID_MODE else ""), reply_markup=main_menu())
+    if user(uid)[1] and re.search(r"qanday|qalay|nima qilaman|tushunmadim|qayer|boshla|не понял|как", t):
+        return await m.answer("📖 Pastdagi «Darsni ochish» tugmasini bosing: dars ochiladi, oxirigacha o'ting. Dars tugagach Rumiyo siz bilan 1 daqiqa gaplashadi 🙂", reply_markup=main_menu())
     if user(uid)[1]:
         await m.answer("Pastdagi tugmalardan birini tanlang 👇", reply_markup=main_menu())
     else:
