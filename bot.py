@@ -2488,6 +2488,25 @@ async def admin_input(m: Message):
     await m.answer(f"{note}\n\n{text}", reply_markup=kb)
 
 
+async def a0_sorry_push():
+    """Bot ishga tushgach: eski tartibda A0 ning 3-darsiga tushib qolgan o'quvchilarga (hozir rus tilida) uzr va A1 darsi O'ZI yuboriladi, bir marta."""
+    await asyncio.sleep(20)
+    n = 0
+    for (uid,) in db.execute("SELECT user_id FROM users WHERE level='A0' AND COALESCE(lang,'ru')='ru'").fetchall():
+        try:
+            if len(meta_get(f"pl{uid}") or "") != 2 or meta_get(f"a0sorry{uid}") or A0_FULL:
+                continue
+            if current(uid)[0] != "A1":      # A0 ning alifbo/sanash darsini hali o'tmagan: unga tegmaymiz
+                continue
+            await push_lesson(uid)           # «Darajangiz A1 ga ko'tarildi… uzr… darsni boshlang» + A1 · 1-dars
+            n += 1
+            await asyncio.sleep(0.2)
+        except Exception as e:
+            print("uzr xabari:", uid, type(e).__name__, e)
+    if n:
+        print("A0 uzr xabari yuborildi:", n, "ta o'quvchiga")
+
+
 async def push_lesson(uid):
     """show_lesson'ning xuddi o'zi, lekin foydalanuvchiga o'zimiz yozamiz (xabarga javob bermasdan)."""
     if need_placement(uid):
@@ -6505,6 +6524,7 @@ async def main():
     asyncio.create_task(daily_prepare_loop())
     asyncio.create_task(weekly_loop())
     asyncio.create_task(site_results_loop())
+    asyncio.create_task(a0_sorry_push())
     asyncio.create_task(keys_pusher())
     asyncio.create_task(rm_pusher())
     asyncio.create_task(cloud_backuper())
