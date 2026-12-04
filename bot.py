@@ -251,7 +251,7 @@ def pl_link(uid):
         for lv in LEVELS:
             ls = lessons_of(eff(lv), ulang(uid))
             if ls and ls[0][1]:
-                fl[lv] = [ls[0][0], ls[0][1]]
+                fl[lv] = [ls[0][0], ls[0][1], path_days(uid, eff(lv))]       # 3-si: shu daraja yo'li (aks holda saytda faqat 1 ta dars ko'rinardi)
     tok = {"u": uid, "l": "A1", "e": int(time.time()) + 86400, "d": 0, "g": ulang(uid), "t": "Daraja testi", "s": 0, "n": 0,
            "v": 1 if vip else 0, "h": 3, "tx": webapp_for(uid), "o": (user(uid)[0] or "")[:40]}
     if fl:
@@ -2397,11 +2397,11 @@ async def rm_import(m: Message):
     await m.answer(f"✅ {new} ta yangi gap qo'shildi. Jami: {rm_count()} ta.", reply_markup=kb_of([("⬅️ Orqaga", "adm:rm")]))
 
 
-def path_days(uid):
-    """Saytdagi Duolingo yo'li uchun: o'quvchining hozirgi darajasidagi darslarning kun raqamlari (tartib bilan)."""
+def path_days(uid, level=None):
+    """Saytdagi Duolingo yo'li uchun: o'quvchining hozirgi (yoki berilgan) darajasidagi darslarning kun raqamlari (tartib bilan)."""
     try:
         out = []
-        for x in lessons_of(current(uid)[0], ulang(uid)):
+        for x in lessons_of(level or current(uid)[0], ulang(uid)):
             m = re.search(r"[?&]d=(\d+)", x[1] or "")
             out.append(int(m.group(1)) if m else 0)
         if out and all(out[i] == out[0] + i for i in range(len(out))):
