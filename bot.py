@@ -1241,8 +1241,8 @@ async def show_lesson(m: Message, uid, skip_intro=False):
     if w:
         return await m.answer(wait_text(w, uid), reply_markup=wait_kb(uid))
     lvl, lesson, n, total, moved = current(uid)
-    if moved:
-        await m.answer(level_up_text(moved), parse_mode="HTML")
+    if moved or a0_sorry_due(uid, lvl):
+        await m.answer(moved_text(uid, moved or lvl), parse_mode="HTML")
     if lesson is None:
         return await m.answer(f"{lvl} darajasi darslari tez orada qo'shiladi. Biroz kuting 🙂" if total == 0
                               else "🏆 Siz hozircha barcha darslarni tugatdingiz!", reply_markup=vip_kb(uid))
@@ -2498,8 +2498,8 @@ async def push_lesson(uid):
     if w:
         return await bot.send_message(uid, wait_text(w, uid), reply_markup=wait_kb(uid))
     lvl, lesson, n, total, moved = current(uid)
-    if moved:
-        await bot.send_message(uid, level_up_text(moved), parse_mode="HTML")
+    if moved or a0_sorry_due(uid, lvl):
+        await bot.send_message(uid, moved_text(uid, moved or lvl), parse_mode="HTML")
     if lesson:
         track_lmsg(uid, lesson[0], await bot.send_message(uid, f"📚 {lvl} · {n}-dars (jami {total} ta)", reply_markup=lesson_kb(lesson, uid)))
 
@@ -2774,6 +2774,28 @@ PRAISES = [
     "Eng zo'ri shundaki, siz to'xtamadingiz. Tabriklayman! 🌈",
     "Bugun tarixingizga yozib qo'ying: yangi darajaga chiqdingiz! 📝",
 ]
+
+
+def a0_sorry_due(uid, level):
+    """Eski tartibda A0 ning 3-darsiga tushgan (ikki savolga javob bergan) odam: A0 qisqargach o'zi A1 da. Unga bir marta uzr aytiladi."""
+    try:
+        return (level == "A1" and ulang(uid) == "ru" and not A0_FULL and len(meta_get(f"pl{uid}") or "") == 2
+                and not meta_get(f"a0sorry{uid}"))
+    except Exception:
+        return False
+
+
+def moved_text(uid, level):
+    """Rus A0 qisqartirilgach testda A0 darslari o'tkazib yuborilgan odam o'zi A1 ga o'tadi: tabrik emas, uzr."""
+    try:
+        if a0_sorry_due(uid, level):
+            meta_set(f"a0sorry{uid}", "1")
+            return ("📈 Darajangiz <b>A1</b> ga ko'tarildi!\n\n"
+                    "🙏 Kechagi kamchiliklar uchun uzr so'raymiz: botni yangiladik, endi hammasi tezroq va tushunarliroq.\n\n"
+                    "👇 Pastdagi «📖 Darsni ochish» tugmasini bosing va darsni boshlang!")
+    except Exception:
+        pass
+    return level_up_text(level)
 
 
 def level_up_text(level):
