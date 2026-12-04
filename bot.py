@@ -1138,10 +1138,18 @@ def wait_until(uid):
     return r[0] if r and r[0] and r[0] > now() else 0
 
 
-def wait_text(ts):
+def wait_text(ts, uid=None):
     d = datetime.fromtimestamp(ts, TZ)
     left = max(1, -(-(ts - now()) // 60))
-    t = (f"⏳ Bugungi dars tugadi. Keyingi dars ertaga soat {d:%H:%M} da ochiladi "
+    nx = ""
+    try:
+        if uid:
+            _lv, _ls, _no, _tot, _mv = current(uid)
+            if _ls:
+                nx = f"«{_lv} · {_no}-dars» "        # qaysi dars ochilishini aniq bilsin
+    except Exception:
+        pass
+    t = (f"⏳ Bugungi dars tugadi.\n📅 Keyingi dars {nx}ertaga soat {d:%H:%M} da ochiladi "
          f"({left // 60} soat {left % 60} daqiqadan keyin).\n")
     if PAID_MODE:
         t += ("\n💎 VIP da ertani kutmaysiz: xohlagancha dars o'tasiz va har darsdan keyin Rumiyo bilan gaplashasiz. "
@@ -1190,7 +1198,10 @@ def lesson_kb(lesson, uid=None):
         return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🪜 Darsdan oldin: 2 daqiqalik og'zaki sinov", callback_data="lad:go")]])
     if uid and site_lessons(uid):  # «Darsni ochish»: dars DARROV ochiladi (Rumiyo sayti ustida), Rumiyo esa orqada yuklanadi va dars tugashi bilan chiqadi
         return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="📖 Darsni ochish", web_app=WebAppInfo(url=rm_link(uid, lesson, 0, 0, go=True)))]])
-    rows = [[InlineKeyboardButton(text="📖 Darsni ochish", web_app=WebAppInfo(url=lesson[1]))]]
+    u0 = lesson[1] or ""
+    if uid and meta_get(f"rz{uid}"):       # admin «nolla» qilgan: trener ham noldan
+        u0 += ("&" if "?" in u0 else "?") + "rz=" + meta_get(f"rz{uid}")
+    rows = [[InlineKeyboardButton(text="📖 Darsni ochish", web_app=WebAppInfo(url=u0))]]
     if lesson[2]:  # test linki bor: dars testdan o'tgandan keyin tugaydi
         rows.append([InlineKeyboardButton(text="📝 O'qidim, testga o'tish", callback_data=f"read:{lesson[0]}")])
     else:  # eski darslar (test linki yo'q): o'quvchi o'zi tugatdim deydi
@@ -1207,7 +1218,7 @@ async def show_lesson(m: Message, uid, skip_intro=False):
         return await m.answer(pay_text(uid), reply_markup=pro_kb())
     w = wait_until(uid)
     if w:
-        return await m.answer(wait_text(w), reply_markup=wait_kb(uid))
+        return await m.answer(wait_text(w, uid), reply_markup=wait_kb(uid))
     lvl, lesson, n, total, moved = current(uid)
     if moved:
         await m.answer(level_up_text(moved), parse_mode="HTML")
@@ -1702,6 +1713,12 @@ async def reset_all(m: Message):
     for (k,) in db.execute("SELECT k FROM meta").fetchall():
         if re.search(r"[A-Za-z_]+%d$" % uid, k):                  # faqat shu adminga tegishli belgilar (sk123, pl123, rc123 ...)
             db.execute("DELETE FROM meta WHERE k=?", (k,))
+    for q in ("DELETE FROM lad_ans WHERE run IN (SELECT id FROM lad WHERE u=?)", "DELETE FROM lad WHERE u=?", "DELETE FROM rmem WHERE u=?"):
+        try:
+            db.execute(q, (uid,))            # zinapoya ovozlari va Rumiyo xotirasining zaxirasi ham
+        except Exception as e:
+            print("nolla", type(e).__name__)
+    meta_set(f"rz{uid}", str(int(time.time())))     # trener (telefondagi va Telegram bulutidagi yutuqlar) ham keyingi ochilishda noldan boshlanadi
     db.commit()
     pending.pop(uid, None); seen_users.discard(uid)
     site = "sayt: ulanmagan"
@@ -2405,6 +2422,7 @@ def rm_link(uid, lesson, s, n, intro=False, go=False, post=False):
                                                 "vp": 1 if is_paid(uid) else 0, "uh": UNLOCK_HOUR, "sk": streak(uid), "st": 1 if db.execute("SELECT 1 FROM ldays WHERE user_id=? AND day=?", (uid, datetime.now(TZ).strftime("%Y-%m-%d"))).fetchone() else 0,
                                                 **({"rc": "s"} if meta_get(f"rc{uid}") == "s" else {}),
                                                 "k": current(uid)[2], "pz": path_days(uid), **({"nm": meta_get(f"fn{uid}")[:24]} if meta_get(f"fn{uid}") else {}),
+                                                **({"rz": meta_get(f"rz{uid}")} if meta_get(f"rz{uid}") else {}),
                                                 **({"f": 1} if db.execute("SELECT 1 FROM progress WHERE user_id=? AND lesson_id=?", (uid, lesson[0])).fetchone() else {}),
                                                 **({"h": 6} if post else {"h": 1, "p": int(PASS * 100)} if intro else {"h": 2} if go else {})},
                                                separators=(",", ":"), ensure_ascii=False).encode()).decode().rstrip("=")
@@ -2457,7 +2475,7 @@ async def push_lesson(uid):
         return await bot.send_message(uid, pay_text(uid), reply_markup=pro_kb())
     w = wait_until(uid)
     if w:
-        return await bot.send_message(uid, wait_text(w), reply_markup=wait_kb(uid))
+        return await bot.send_message(uid, wait_text(w, uid), reply_markup=wait_kb(uid))
     lvl, lesson, n, total, moved = current(uid)
     if moved:
         await bot.send_message(uid, level_up_text(moved), parse_mode="HTML")
