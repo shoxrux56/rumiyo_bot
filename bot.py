@@ -1017,11 +1017,17 @@ def finished_count(uid):
 
 
 # ---------------- A0: alifbo va sanashni so'rash, darsdan boshlash ----------------
+def _plk(uid):
+    return f"pl{uid}" if ulang(uid) != "en" else f"ple{uid}"
+
+
 def need_placement(uid):
+    """Noldan (A0) boshlovchiga bitta savol: alifboni bilasizmi? Bilsa darhol A1 ga o'tadi (rus va ingliz tilida)."""
     goal, level = user(uid)
-    if ulang(uid) != "ru" or level != "A0" or meta_get(f"pl{uid}"):   # alifbo/sanash savoli faqat A0 (noldan) tanlaganlarga; A1 natijali odam hech qachon A0 ga tushmaydi
+    if level != "A0" or meta_get(_plk(uid)):   # A1 natijali odam hech qachon A0 ga tushmaydi
         return False
-    return db.execute("SELECT COUNT(*) FROM progress WHERE user_id=?", (uid,)).fetchone()[0] == 0
+    return db.execute("SELECT COUNT(*) FROM progress p JOIN lessons l ON l.id=p.lesson_id WHERE p.user_id=? AND COALESCE(l.lang,'ru')=?",
+                      (uid, ulang(uid))).fetchone()[0] == 0
 
 
 def pl_kb(prefix):
@@ -1032,6 +1038,10 @@ PL_Q1 = "🔤 Rus alifbosini (harflarini) bilasizmi?"
 PL_Q2 = "🔢 Rus tilida sanashni bilasizmi?"
 
 
+def pl_q(uid):
+    return "Boshlashdan oldin bitta savol:\n\n" + ("🔤 Ingliz alifbosini (harflarini) bilasizmi?" if ulang(uid) == "en" else PL_Q1)
+
+
 @dp.callback_query(F.data.startswith("pl:"))
 async def placement_cb(c: CallbackQuery):
     uid = c.from_user.id
@@ -1039,25 +1049,22 @@ async def placement_cb(c: CallbackQuery):
     if not need_placement(uid):
         await c.answer("Bu savol allaqachon hal bo'lgan")
         return
-    if p[1] == "a":  # alifbo javobi -> sanash savoli
-        await edit(c, PL_Q2, pl_kb(f"pl:c:{p[2]}"))
-        return await c.answer()
-    a, cnt = p[2] == "1", p[3] == "1"
-    skip = 0 if not a else (2 if cnt else 1)  # alifbo yo'q: 1-dars; alifbo bor, sanash yo'q: 2-dars; ikkalasi bor: 3-dars
-    a0 = lessons_of("A0")
-    if skip >= len(a0) and not any(lessons_of(lv) for lv in LESSON_LEVELS[1:]):
-        skip = max(len(a0) - 1, 0)  # yuqori darajalarda dars yo'q: o'quvchini bo'sh joyga tushirmaymiz
-    for lid, _u, _t in lessons_of("A0")[:skip]:
-        db.execute("INSERT OR IGNORE INTO progress(user_id, lesson_id, skipped) VALUES(?, ?, 1)", (uid, lid))
-    meta_set(f"pl{uid}", f"{int(a)}{int(cnt)}")
+    lang = ulang(uid)
+    a = p[2] == "1"                     # «alifboni bilasizmi?» (eski xabarlardagi sanash javobi e'tiborga olinmaydi)
+    if a:       # biladi: A0 butunlay o'tkazib yuboriladi -> A1 ning 1-darsi
+        for (lid,) in db.execute("SELECT id FROM lessons WHERE level='A0' AND COALESCE(lang,'ru')=?", (lang,)).fetchall():
+            db.execute("INSERT OR IGNORE INTO progress(user_id, lesson_id, skipped) VALUES(?, ?, 1)", (uid, lid))
+        meta_set(_plk(uid), "1")
+        db.execute("UPDATE users SET level='A1' WHERE user_id=?", (uid,))     # to'g'ridan A1 (bu «daraja ko'tarildi» tabrigi emas)
+        db.commit()
+        await edit(c, "✅ Alifboni bilasiz: A1 ning 1-darsidan boshlaysiz 🚀", None)
+        await c.answer()
+        return await show_lesson(c.message, uid)
+    meta_set(_plk(uid), "0")
     db.commit()
-    if skip >= len(a0):
-        await edit(c, "✅ Tushunarli! Alifbo va sanashni bilasiz: A1 ning 1-darsidan boshlaysiz.", None)
-    else:
-        start = f"{skip + 1}-darsdan" + (" (alifbo)" if skip == 0 else " (sanash)" if skip == 1 else "")
-        await edit(c, f"✅ Tushunarli! Siz A0 ning {start} boshlaysiz, keyin A1 ga o'tasiz.", None)
+    await edit(c, "✅ Yaxshi, alifbodan boshlaymiz (A0)" + (", keyin sanash, keyin A1 ga o'tasiz." if lang != "en" else ", keyin A1 ga o'tasiz."), None)
     await c.answer()
-    await show_lesson(c.message, uid)
+    return await show_lesson(c.message, uid)
 
 
 def is_paid(uid):
@@ -1227,7 +1234,7 @@ def lesson_kb(lesson, uid=None):
 
 async def show_lesson(m: Message, uid, skip_intro=False):
     if need_placement(uid):
-        return await m.answer("Boshlashdan oldin ikkita savol:\n\n" + PL_Q1, reply_markup=pl_kb("pl:a"))
+        return await m.answer(pl_q(uid), reply_markup=pl_kb("pl:a"))
     if paywalled(uid):
         return await m.answer(pay_text(uid), reply_markup=pro_kb())
     w = wait_until(uid)
@@ -2484,7 +2491,7 @@ async def admin_input(m: Message):
 async def push_lesson(uid):
     """show_lesson'ning xuddi o'zi, lekin foydalanuvchiga o'zimiz yozamiz (xabarga javob bermasdan)."""
     if need_placement(uid):
-        return await bot.send_message(uid, "Boshlashdan oldin ikkita savol:\n\n" + PL_Q1, reply_markup=pl_kb("pl:a"))
+        return await bot.send_message(uid, pl_q(uid), reply_markup=pl_kb("pl:a"))
     if paywalled(uid):
         return await bot.send_message(uid, pay_text(uid), reply_markup=pro_kb())
     w = wait_until(uid)
