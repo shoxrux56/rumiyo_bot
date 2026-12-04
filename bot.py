@@ -156,7 +156,7 @@ _sess = AiohttpSession(timeout=60, proxy=os.getenv("PROXY") or None)  # PROXY=ht
 if os.getenv("FORCE_IPV4", "1") == "1":  # buzuq IPv6 sabab ulanish uzilishini oldini oladi
     import socket
     _sess._connector_init["family"] = socket.AF_INET
-BOT_VERSION = "v10-rumiyo"
+BOT_VERSION = "v11-rumiyo (4-dekabr: A0 qisqa, uzr xabari, /kim)"
 print("Rumiyo bot ishga tushmoqda:", BOT_VERSION)
 
 
