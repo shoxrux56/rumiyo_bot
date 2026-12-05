@@ -1669,7 +1669,8 @@ ADM_CMDS_ARG = {
 def admin_home():
     rows = [InlineKeyboardButton(text=f"{lv} ({len(lessons_of(lv))})", callback_data=f"adm:lv:{lv}")
             for lv in LESSON_LEVELS]
-    extra = [[InlineKeyboardButton(text="📢 Hammaga xabar", callback_data="adm:bc")],
+    extra = [[InlineKeyboardButton(text="📢 Hammaga xabar", callback_data="adm:bc"),
+              InlineKeyboardButton(text="🎁 Bitta odamga xabar/sovg'a", callback_data="adm:one")],
              [InlineKeyboardButton(text="📋 Linklar", callback_data="adm:links")]]
     extra.append([InlineKeyboardButton(text="🔔 Majburiy obuna", callback_data="adm:sub"),
                   InlineKeyboardButton(text="☁️ Zaxira kanali", callback_data="adm:cloud")])
@@ -1778,6 +1779,12 @@ async def admin_cb(c: CallbackQuery):
         n = db.execute("SELECT COUNT(*) FROM users").fetchone()[0]
         await edit(c, f"📢 Hammaga xabar ({n} ta foydalanuvchi).\n\nXabarni yuboring: matn, rasm yoki video (izoh bilan). "
                       "Keyin ko'rib chiqib, tasdiqlaysiz.", kb_of([("❌ Bekor qilish", "adm:home")]))
+    elif act == "one":          # bitta o'quvchi: kimligini tanlash
+        pending[uid] = ("one_id",)
+        rows = [(int(k[2:]), int(v)) for k, v in db.execute("SELECT k, v FROM meta WHERE k LIKE 'ls%'") if k[2:].isdigit() and v.isdigit()]
+        rows = [r_ for r_ in sorted(rows, key=lambda x: -x[1]) if not is_admin(r_[0])][:10]
+        btns = [(f"{(meta_get(f'fn{u}') or '?')[:18]} · {u}", f"one:u:{u}") for u, _ in rows] + [("❌ Bekor", "adm:home")]
+        await edit(c, "🎁 Kimga yuboramiz?\n\nOxirgi kirganlardan tanlang yoki o'quvchining ID raqamini yozing (/kim dan).", kb_of(btns))
     elif act == "links":
         await send_links(uid)
     elif act == "rm":
@@ -2950,36 +2957,6 @@ def _ago(ts):
     return f"{d // 60} daq oldin" if d < 3600 else f"{d // 3600} soat oldin" if d < 86400 else f"{d // 86400} kun oldin"
 
 
-@dp.message(Command("uzr"))
-async def cmd_uzr(m: Message):
-    """Admin: kamchilikka uchragan o'quvchidan uzr so'rash + VIP sovg'a. /uzr ID [kun] (kun berilmasa 7)."""
-    if not is_admin(m.from_user.id):
-        return
-    a = (m.text or "").split()
-    if len(a) < 2 or not a[1].isdigit():
-        return await m.answer("Yozing: <code>/uzr ID</code> yoki <code>/uzr ID 7</code> (kun soni). ID ni /kim dan oling.", parse_mode="HTML")
-    uid, days = int(a[1]), (int(a[2]) if len(a) > 2 and a[2].isdigit() else 7)
-    if not db.execute("SELECT 1 FROM users WHERE user_id=?", (uid,)).fetchone():
-        return await m.answer("Bunday o'quvchi topilmadi.")
-    until = grant_vip(uid, days)
-    meta_set(f"gift{uid}", str(days))         # Rumiyo saytda bir marta iliq kutib oladi
-    db.commit()
-    name = (meta_get(f"fn{uid}") or "").strip()
-    text = (f"💛 Hurmatli {html.escape(name) + ' ' if name else ''}aziz o'quvchimiz!\n\n"
-            "🙏 Botimizda bo'lgan kamchiliklar uchun chin dildan uzr so'raymiz. Siz biz uchun juda qadrlisiz, "
-            "shuning uchun hammasini tuzatdik.\n\n"
-            f"🎁 Sizga <b>{days} kunlik VIP obuna</b> sovg'a qildik:\n"
-            "• darslar kutmasdan, ketma-ket\n• Rumiyo bilan uzoqroq suhbat\n\n"
-            "👇 Bugungi darsingiz tayyor. Sizni kutamiz!\n\n— Rumiyo jamoasi")
-    try:
-        await bot.send_message(uid, text, parse_mode="HTML", reply_markup=main_menu())
-        await push_lesson(uid)
-    except Exception as e:
-        return await m.answer(f"VIP berildi, lekin xabar bormadi ({type(e).__name__}): u botni bloklagan bo'lishi mumkin.")
-    await m.answer(f"✅ {html.escape(name or str(uid))}: uzr xabari yuborildi va {days} kunlik VIP berildi "
-                   f"({datetime.fromtimestamp(until, TZ):%d.%m %H:%M} gacha).", parse_mode="HTML")
-
-
 @dp.message(Command("kim"))
 async def cmd_kim(m: Message):
     """Admin: o'quvchilar nima qilyapti. /kim — oxirgi kirganlar; /kim 123456 — bitta odamning botda va Rumiyo saytida qilganlari."""
@@ -3458,6 +3435,84 @@ async def group_callback(c: CallbackQuery):
         cur["wrong"].add(uid)
         return await c.answer("❌ Xato")
     await c.answer()
+
+
+# ---------------- bitta o'quvchiga xabar va sovg'a (admin o'zi yozadi) ----------------
+one_draft = {}   # admin -> {"to": uid, "msg": (chat_id, message_id), "days": n}
+
+
+def _one_name(u):
+    return f"{meta_get(f'fn{u}') or '?'} ({u})"
+
+
+async def one_ask_msg(admin, to):
+    one_draft[admin] = {"to": to, "msg": None, "days": 0}
+    pending[admin] = ("one_msg",)
+    await bot.send_message(admin, f"✍️ <b>{html.escape(_one_name(to))}</b> ga yuboriladigan xabarni yozing.\n"
+                                  "Matn, rasm, ovoz yoki video bo'lishi mumkin: o'zingiz xohlagancha (uzr, tabrik, eslatma...).",
+                           parse_mode="HTML", reply_markup=kb_of([("❌ Bekor", "adm:home")]))
+
+
+def one_wait(m):
+    return bool(m.from_user) and pending.get(m.from_user.id, (None,))[0] in ("one_id", "one_msg") and not (m.text or "").startswith("/")
+
+
+@dp.message(one_wait)
+async def one_input(m: Message):
+    uid = m.from_user.id
+    if not is_admin(uid):
+        return
+    st = pending.get(uid, (None,))[0]
+    if st == "one_id":
+        t = (m.text or "").strip()
+        if not t.isdigit() or not db.execute("SELECT 1 FROM users WHERE user_id=?", (int(t),)).fetchone():
+            return await m.answer("Bunday o'quvchi topilmadi. ID raqamini yozing (/kim ro'yxatidan).")
+        return await one_ask_msg(uid, int(t))
+    d = one_draft.get(uid)
+    if not d:
+        pending.pop(uid, None)
+        return await m.answer("Qaytadan /admin → 🎁 dan boshlang.")
+    pending.pop(uid, None)
+    d["msg"] = (m.chat.id, m.message_id)
+    await m.answer("🎁 Sovg'a qo'shamizmi?", reply_markup=kb_of([("Sovg'asiz", "one:d:0"), ("💎 VIP 3 kun", "one:d:3"), ("💎 VIP 7 kun", "one:d:7"),
+                                                              ("💎 VIP 14 kun", "one:d:14"), ("💎 VIP 30 kun", "one:d:30"), ("❌ Bekor", "one:no")]))
+
+
+@dp.callback_query(F.data.startswith("one:"))
+async def one_cb(c: CallbackQuery):
+    uid = c.from_user.id
+    if not is_admin(uid):
+        return await c.answer("Ruxsat yo'q", show_alert=True)
+    p = c.data.split(":")
+    await c.answer()
+    if p[1] == "u" and p[2].isdigit():
+        pending.pop(uid, None)
+        return await one_ask_msg(uid, int(p[2]))
+    d = one_draft.get(uid)
+    if p[1] == "no" or not d or not d.get("msg"):
+        one_draft.pop(uid, None)
+        return await edit(c, "Bekor qilindi.", None)
+    if p[1] == "d" and p[2].isdigit():
+        d["days"] = int(p[2])
+        await bot.copy_message(uid, *d["msg"])            # ko'rib chiqish uchun nusxa
+        gift = f" + 💎 {d['days']} kunlik VIP sovg'a" if d["days"] else ""
+        return await bot.send_message(uid, f"👆 Shu xabar <b>{html.escape(_one_name(d['to']))}</b> ga yuboriladi{gift}. Tasdiqlaysizmi?",
+                                      parse_mode="HTML", reply_markup=kb_of([("✅ Yuborish", "one:go"), ("❌ Bekor", "one:no")]))
+    if p[1] == "go":
+        one_draft.pop(uid, None)
+        to, days = d["to"], d["days"]
+        try:
+            await bot.copy_message(to, *d["msg"])
+            if days:
+                until = grant_vip(to, days)
+                meta_set(f"gift{to}", str(days))           # Rumiyo saytda bir marta iliq kutib oladi
+                db.commit()
+                await bot.send_message(to, f"🎁 Sizga <b>{days} kunlik VIP</b> sovg'a qilindi ({datetime.fromtimestamp(until, TZ):%d.%m} gacha): "
+                                           "darslar kutmasdan, Rumiyo bilan uzoqroq suhbat 💛", parse_mode="HTML")
+            await push_lesson(to)
+        except Exception as e:
+            return await edit(c, f"❌ Yuborilmadi ({type(e).__name__}): o'quvchi botni bloklagan bo'lishi mumkin.", None)
+        await edit(c, f"✅ Yuborildi: {html.escape(_one_name(to))}" + (f" · 💎 VIP {days} kun" if days else ""), None)
 
 
 # ---------------- hammaga xabar (reklama) ----------------
