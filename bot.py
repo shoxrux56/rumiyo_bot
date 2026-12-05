@@ -1172,9 +1172,24 @@ def wait_text(ts, uid=None):
     return t + "Esdan chiqqan mavzularni «📚 Darslarim» orqali qayta ko'rib chiqing 🙂"
 
 
+def review_url(uid):
+    """Anki takrorlash: Rumiyo sayti ochiladi va trenerning takrorlash rejimi darhol boshlanadi."""
+    try:
+        if RUMIYO_URL and TALK_SECRET and site_lessons(uid):
+            lv, ls, *_ = current(uid)
+            if ls and ls[1]:
+                return rm_link(uid, ls, 0, 0, go=True) + "&rv=1"
+    except Exception as e:
+        print("takrorlash havolasi:", type(e).__name__, e)
+    return ""
+
+
 def wait_kb(uid):
-    """Dars tugagach: «Rumiyo bilan gaplashish» (hamma uchun) + kerak bo'lsa VIP tugmasi."""
+    """Dars tugagach: takrorlash tugmasi + kerak bo'lsa VIP tugmasi."""
     rows = []
+    ru = review_url(uid)
+    if ru:
+        rows.append([InlineKeyboardButton(text="🔁 Takrorlash (esdan chiqmasin)", web_app=WebAppInfo(url=ru))])
     v = vip_kb(uid)
     if v:
         rows += v.inline_keyboard
@@ -2494,6 +2509,41 @@ async def admin_input(m: Message):
     db.commit()
     text, kb = level_view(lv)
     await m.answer(f"{note}\n\n{text}", reply_markup=kb)
+
+
+REVIEW_HOUR = int(os.getenv("REVIEW_HOUR", "19"))     # Anki eslatmasi soati (Toshkent)
+
+
+async def review_reminders():
+    """Har kuni kechqurun: trenerda takrorlash vaqti kelgan o'quvchiga eslatma (bitta tugma bilan darhol takrorlashga)."""
+    await asyncio.sleep(60)
+    while True:
+        try:
+            nw = datetime.now(TZ)
+            day = nw.strftime("%Y-%m-%d")
+            if nw.hour >= REVIEW_HOUR and meta_get("rv_day") != day and RUMIYO_URL and TALK_SECRET:
+                meta_set("rv_day", day)
+                j = await site_get("/admin/srs", {})
+                n = 0
+                for u, lang, cnt in (j or {}).get("users", []):
+                    u, cnt = int(u), int(cnt)
+                    if cnt < 3 or ulang(u) != lang:
+                        continue
+                    ru = review_url(u)
+                    if not ru:
+                        continue
+                    try:
+                        await bot.send_message(u, f"🧠 <b>{cnt} ta gapni takrorlash vaqti keldi!</b>\n\nHozir 2 daqiqa takrorlasangiz, ular uzoq esda qoladi. "
+                                                  "Takrorlamasangiz, asta-sekin esdan chiqadi 😉", parse_mode="HTML",
+                                               reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🔁 Takrorlash", web_app=WebAppInfo(url=ru))]]))
+                        n += 1
+                        await asyncio.sleep(0.1)
+                    except Exception as e:
+                        print("takrorlash eslatmasi:", u, type(e).__name__)
+                print("takrorlash eslatmasi yuborildi:", n)
+        except Exception as e:
+            print("takrorlash eslatmalari:", type(e).__name__, e)
+        await asyncio.sleep(600)
 
 
 async def a0_sorry_push():
@@ -6642,6 +6692,7 @@ async def main():
     asyncio.create_task(weekly_loop())
     asyncio.create_task(site_results_loop())
     asyncio.create_task(a0_sorry_push())
+    asyncio.create_task(review_reminders())
     asyncio.create_task(keys_pusher())
     asyncio.create_task(rm_pusher())
     asyncio.create_task(cloud_backuper())
