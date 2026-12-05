@@ -2444,6 +2444,7 @@ def rm_link(uid, lesson, s, n, intro=False, go=False, post=False):
                                                 **({"rc": "s"} if meta_get(f"rc{uid}") == "s" else {}),
                                                 "k": current(uid)[2], "pz": path_days(uid), **({"nm": meta_get(f"fn{uid}")[:24]} if meta_get(f"fn{uid}") else {}),
                                                 **({"rz": meta_get(f"rz{uid}")} if meta_get(f"rz{uid}") else {}),
+                                                **({"gf": int(meta_get(f"gift{uid}"))} if (meta_get(f"gift{uid}") or "").isdigit() else {}),
                                                 **({"f": 1} if db.execute("SELECT 1 FROM progress WHERE user_id=? AND lesson_id=?", (uid, lesson[0])).fetchone() else {}),
                                                 **({"h": 6} if post else {"h": 1, "p": int(PASS * 100)} if intro else {"h": 2} if go else {})},
                                                separators=(",", ":"), ensure_ascii=False).encode()).decode().rstrip("=")
@@ -2947,6 +2948,36 @@ def _ago(ts):
         return "—"
     d = int(time.time()) - int(ts)
     return f"{d // 60} daq oldin" if d < 3600 else f"{d // 3600} soat oldin" if d < 86400 else f"{d // 86400} kun oldin"
+
+
+@dp.message(Command("uzr"))
+async def cmd_uzr(m: Message):
+    """Admin: kamchilikka uchragan o'quvchidan uzr so'rash + VIP sovg'a. /uzr ID [kun] (kun berilmasa 7)."""
+    if not is_admin(m.from_user.id):
+        return
+    a = (m.text or "").split()
+    if len(a) < 2 or not a[1].isdigit():
+        return await m.answer("Yozing: <code>/uzr ID</code> yoki <code>/uzr ID 7</code> (kun soni). ID ni /kim dan oling.", parse_mode="HTML")
+    uid, days = int(a[1]), (int(a[2]) if len(a) > 2 and a[2].isdigit() else 7)
+    if not db.execute("SELECT 1 FROM users WHERE user_id=?", (uid,)).fetchone():
+        return await m.answer("Bunday o'quvchi topilmadi.")
+    until = grant_vip(uid, days)
+    meta_set(f"gift{uid}", str(days))         # Rumiyo saytda bir marta iliq kutib oladi
+    db.commit()
+    name = (meta_get(f"fn{uid}") or "").strip()
+    text = (f"💛 Hurmatli {html.escape(name) + ' ' if name else ''}aziz o'quvchimiz!\n\n"
+            "🙏 Botimizda bo'lgan kamchiliklar uchun chin dildan uzr so'raymiz. Siz biz uchun juda qadrlisiz, "
+            "shuning uchun hammasini tuzatdik.\n\n"
+            f"🎁 Sizga <b>{days} kunlik VIP obuna</b> sovg'a qildik:\n"
+            "• darslar kutmasdan, ketma-ket\n• Rumiyo bilan uzoqroq suhbat\n\n"
+            "👇 Bugungi darsingiz tayyor. Sizni kutamiz!\n\n— Rumiyo jamoasi")
+    try:
+        await bot.send_message(uid, text, parse_mode="HTML", reply_markup=main_menu())
+        await push_lesson(uid)
+    except Exception as e:
+        return await m.answer(f"VIP berildi, lekin xabar bormadi ({type(e).__name__}): u botni bloklagan bo'lishi mumkin.")
+    await m.answer(f"✅ {html.escape(name or str(uid))}: uzr xabari yuborildi va {days} kunlik VIP berildi "
+                   f"({datetime.fromtimestamp(until, TZ):%d.%m %H:%M} gacha).", parse_mode="HTML")
 
 
 @dp.message(Command("kim"))
