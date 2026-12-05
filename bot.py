@@ -156,7 +156,7 @@ _sess = AiohttpSession(timeout=60, proxy=os.getenv("PROXY") or None)  # PROXY=ht
 if os.getenv("FORCE_IPV4", "1") == "1":  # buzuq IPv6 sabab ulanish uzilishini oldini oladi
     import socket
     _sess._connector_init["family"] = socket.AF_INET
-BOT_VERSION = "v11-rumiyo (4-dekabr: A0 qisqa, uzr xabari, /kim)"
+BOT_VERSION = "v12-rumiyo (5-dekabr: og'zaki sinov o'chirildi)"
 print("Rumiyo bot ishga tushmoqda:", BOT_VERSION)
 
 
@@ -2524,7 +2524,7 @@ async def push_lesson(uid):
 
 
 # ---------------- og'zaki zinapoya: 2-dars boshida va har 30 kunda (o'sishni o'z qulog'i bilan eshitadi) ----------------
-LADDER_ON = os.getenv("LADDER", "1") != "0"
+LADDER_ON = os.getenv("LADDER", "0") == "1"      # o'chirilgan: o'quvchilar tushunmay darsdan oldin to'xtab qolishdi (yoqish: LADDER=1)
 LADDER = {
     "ru": [("Как тебя зовут?", "Isming nima?"), ("Откуда ты?", "Qayerdansan?"), ("Чем ты занимаешься?", "Nima ish qilasan?"),
            ("Что ты делал вчера?", "Kecha nima qilding?"), ("Что ты будешь делать завтра?", "Ertaga nima qilasan?"),
@@ -2598,6 +2598,12 @@ async def lad_skip(c: CallbackQuery):
 async def lad_go(c: CallbackQuery):
     uid = c.from_user.id
     await c.answer()
+    if not LADDER_ON:            # eski xabardagi «og'zaki sinov» tugmasi: to'g'ridan darsga
+        try:
+            await c.message.edit_reply_markup(reply_markup=None)
+        except Exception:
+            pass
+        return await push_lesson(uid)
     try:
         await c.message.edit_reply_markup(reply_markup=None)
     except Exception:
