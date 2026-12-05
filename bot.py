@@ -1784,7 +1784,7 @@ async def admin_cb(c: CallbackQuery):
         rows = [(int(k[2:]), int(v)) for k, v in db.execute("SELECT k, v FROM meta WHERE k LIKE 'ls%'") if k[2:].isdigit() and v.isdigit()]
         rows = [r_ for r_ in sorted(rows, key=lambda x: -x[1]) if not is_admin(r_[0])][:10]
         btns = [(f"{(meta_get(f'fn{u}') or '?')[:18]} · {u}", f"one:u:{u}") for u, _ in rows] + [("❌ Bekor", "adm:home")]
-        await edit(c, "🎁 Kimga yuboramiz?\n\nOxirgi kirganlardan tanlang yoki o'quvchining ID raqamini yozing (/kim dan).", kb_of(btns))
+        await edit(c, "🎁 Kimga yuboramiz?\n\nOxirgi kirganlardan tanlang yoki o'quvchining ISMINI yozing (masalan: Kuvvat).", kb_of(btns))
     elif act == "links":
         await send_links(uid)
     elif act == "rm":
@@ -2963,6 +2963,14 @@ async def cmd_kim(m: Message):
     if not is_admin(m.from_user.id):
         return
     arg = (m.text or "").split(maxsplit=1)[1].strip() if len((m.text or "").split()) > 1 else ""
+    if arg and not arg.isdigit():          # /kim Kuvvat — ism bo'yicha
+        f = find_users(arg)
+        if len(f) == 1:
+            arg = str(f[0])
+        elif f:
+            return await m.answer("Topildi:\n" + "\n".join(f"• {html.escape(meta_get(f'fn{u}') or '?')} — /kim {u}" for u in f[:15]), parse_mode="HTML")
+        else:
+            return await m.answer("Bunday ismli o'quvchi topilmadi.")
     if not arg.isdigit():
         rows = [(int(k[2:]), int(v)) for k, v in db.execute("SELECT k, v FROM meta WHERE k LIKE 'ls%'") if k[2:].isdigit() and v.isdigit()]
         rows = [r for r in sorted(rows, key=lambda x: -x[1]) if not is_admin(r[0])][:20]
@@ -3441,6 +3449,18 @@ async def group_callback(c: CallbackQuery):
 one_draft = {}   # admin -> {"to": uid, "msg": (chat_id, message_id), "days": n}
 
 
+def find_users(q):
+    """Ism bo'yicha qidirish (Telegram ismi, katta-kichik harf farqsiz, ismning bir qismi ham bo'ladi). Oxirgi kirganlar birinchi."""
+    q = (q or "").strip().casefold()
+    if len(q) < 2:
+        return []
+    out = []
+    for k, v in db.execute("SELECT k, v FROM meta WHERE k LIKE 'fn%'").fetchall():
+        if k[2:].isdigit() and q in (v or "").casefold() and not is_admin(int(k[2:])):
+            out.append(int(k[2:]))
+    return sorted(out, key=lambda u: -int(meta_get(f"ls{u}") or 0))
+
+
 def _one_name(u):
     return f"{meta_get(f'fn{u}') or '?'} ({u})"
 
@@ -3465,9 +3485,14 @@ async def one_input(m: Message):
     st = pending.get(uid, (None,))[0]
     if st == "one_id":
         t = (m.text or "").strip()
-        if not t.isdigit() or not db.execute("SELECT 1 FROM users WHERE user_id=?", (int(t),)).fetchone():
-            return await m.answer("Bunday o'quvchi topilmadi. ID raqamini yozing (/kim ro'yxatidan).")
-        return await one_ask_msg(uid, int(t))
+        if t.isdigit() and db.execute("SELECT 1 FROM users WHERE user_id=?", (int(t),)).fetchone():
+            return await one_ask_msg(uid, int(t))
+        found = find_users(t)
+        if not found:
+            return await m.answer(f"«{html.escape(t)}» ismli o'quvchi topilmadi. Boshqacha yozib ko'ring (masalan faqat ismning boshi: «Kuv»).", parse_mode="HTML")
+        if len(found) == 1:
+            return await one_ask_msg(uid, found[0])
+        return await m.answer("Qaysi biri?", reply_markup=kb_of([(f"{(meta_get(f'fn{u}') or '?')[:18]} · {u}", f"one:u:{u}") for u in found[:10]] + [("❌ Bekor", "adm:home")]))
     d = one_draft.get(uid)
     if not d:
         pending.pop(uid, None)
