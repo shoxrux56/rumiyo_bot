@@ -1187,9 +1187,7 @@ def review_url(uid):
 def wait_kb(uid):
     """Dars tugagach: takrorlash tugmasi + kerak bo'lsa VIP tugmasi."""
     rows = []
-    ru = review_url(uid)
-    if ru:
-        rows.append([InlineKeyboardButton(text="🔁 Takrorlash (esdan chiqmasin)", web_app=WebAppInfo(url=ru))])
+
     v = vip_kb(uid)
     if v:
         rows += v.inline_keyboard
@@ -6692,7 +6690,8 @@ async def main():
     asyncio.create_task(weekly_loop())
     asyncio.create_task(site_results_loop())
     asyncio.create_task(a0_sorry_push())
-    asyncio.create_task(review_reminders())
+    if os.getenv("REVIEW_REMIND") == "1":       # alohida takrorlash eslatmasi o'chiq: takrorlash darslarga o'zi aralashadi
+        asyncio.create_task(review_reminders())
     asyncio.create_task(keys_pusher())
     asyncio.create_task(rm_pusher())
     asyncio.create_task(cloud_backuper())
